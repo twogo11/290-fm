@@ -46,14 +46,15 @@ export function TransportControls({
 
   const modeButton = immersive ? "h-9 w-9" : "h-8 w-8";
   const skipButton = immersive ? "h-10 w-10" : "h-9 w-9";
-  const playButton = immersive ? "h-[52px] w-[52px]" : "h-10 w-10";
+  const playButton = immersive ? "h-11 w-11 text-white" : "h-10 w-10 bg-white text-[#101013]";
   const skipIcon = immersive ? 22 : 20;
-  const playIcon = immersive ? 22 : 18;
+  const playIcon = immersive ? 29 : 18;
 
   return (
     <div className={immersive ? "flex items-center gap-4" : "flex items-center gap-3"}>
       <button
         type="button"
+        hidden={immersive}
         onClick={toggleShuffle}
         title={shuffle ? "Shuffle on" : "Shuffle off"}
         aria-label={shuffle ? "Shuffle on" : "Shuffle off"}
@@ -84,7 +85,7 @@ export function TransportControls({
         disabled={controlsDisabled}
         title={isPlaying ? "Pause" : "Play"}
         aria-label={isPlaying ? "Pause" : "Play"}
-        className={`flex ${playButton} items-center justify-center rounded-full bg-white text-[#101013] shadow-[0_6px_20px_rgba(0,0,0,0.35)] transition-[transform,background-color] hover:scale-[1.04] hover:bg-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-40`}
+        className={`flex ${playButton} items-center justify-center rounded-full transition-transform hover:scale-[1.08] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40`}
       >
         {busy ? (
           <LoaderCircle size={playIcon} className="animate-spin" aria-hidden="true" />
@@ -113,6 +114,7 @@ export function TransportControls({
 
       <button
         type="button"
+        hidden={immersive}
         onClick={cycleRepeat}
         title={repeatLabel(repeat)}
         aria-label={repeatLabel(repeat)}

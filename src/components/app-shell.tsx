@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { CATALOG_IDS } from "@/lib/catalog";
+import { mute } from "./volume";
+import { PlaylistDialog } from "./playlists";
+import { useDialog, usePersonal, watchListening } from "@/lib/personal";
+import { FluidBackground } from "./fluid-background";
+import { CATALOG, CATALOG_IDS } from "@/lib/catalog";
 import { hydrateMetadataStore, requestTrackMetadata } from "@/lib/metadata";
 import { hydratePaletteStore } from "@/lib/palette";
 import { useCurrentTrackView } from "@/lib/player/use-current-track";
@@ -15,7 +19,9 @@ import { QueuePanel } from "@/components/queue-panel";
 // Official SoundCloud Widget API iframe. It stays mounted here for the entire
 // lifetime of the app so playback, queue and position survive screen changes.
 const WIDGET_SRC =
-  "https://w.soundcloud.com/player/?url=&color=%23ff5500&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false&visual=false";
+  "https://w.soundcloud.com/player/?url=" +
+  encodeURIComponent(CATALOG[0]?.soundcloudUrl ?? "") +
+  "&color=%23ff5500&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false&visual=false";
 
 export function AppShell() {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -49,23 +55,120 @@ export function AppShell() {
     };
   }, []);
 
-  // Escape closes the queue first, then immersive. Context menus handle their
-  // own Escape before this listener runs.
+  const [fullscreen, setFullscreen] = useState(false);
+  const [notice, setNotice] = useState("");
+  const reduced = usePersonal((s) => s.reduced);
+  const playing = usePlayerStore((s) => s.isPlaying);
+  useEffect(watchListening, []);
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (document.querySelector('[role="menu"]')) return;
-      if (queueOpen) {
-        event.preventDefault();
-        setQueueOpen(false);
-      } else if (immersiveOpen) {
-        event.preventDefault();
-        setImmersiveRequested(false);
-      }
+    const change = () => setFullscreen(Boolean(document.fullscreenElement));
+    const visibility = () =>
+      document.documentElement.toggleAttribute("data-hidden", document.hidden);
+    document.addEventListener("fullscreenchange", change);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      document.removeEventListener("fullscreenchange", change);
+      document.removeEventListener("visibilitychange", visibility);
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [queueOpen, immersiveOpen]);
+  }, []);
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-reduced", reduced);
+    return () => {
+      document.documentElement.removeAttribute("data-reduced");
+    };
+  }, [reduced]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 3500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      setNotice("Fullscreen is unavailable in this browser window.");
+    }
+  }, []);
+  useEffect(() => {
+    let navigating = false;
+    function pointer() {
+      navigating = false;
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === "Tab") navigating = true;
+      if (
+        e.defaultPrevented ||
+        e.metaKey ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.isComposing ||
+        useDialog.getState().action ||
+        document.querySelector('[role="menu"],[data-popover]')
+      )
+        return;
+      if (e.key === "Escape") {
+        if (document.fullscreenElement) return;
+        if (queueOpen) setQueueOpen(false);
+        else if (immersiveOpen) setImmersiveRequested(false);
+        return;
+      }
+      const target = e.target as HTMLElement;
+      if (target.closest?.("input,textarea,select,[contenteditable=true],[role=slider]")) return;
+      if (e.key === " " && navigating && target.matches?.("button,a")) return;
+      if (e.repeat && !e.key.startsWith("Arrow")) return;
+      const s = usePlayerStore.getState();
+      switch (e.key.toLowerCase()) {
+        case " ":
+          s.toggle();
+          break;
+        case "arrowup":
+          s.setVolume(s.volume + 5);
+          break;
+        case "arrowdown":
+          s.setVolume(s.volume - 5);
+          break;
+        case "arrowright":
+        case "arrowleft":
+          if (!s.isLoading && s.durationMs)
+            s.seek(s.positionMs + (e.key === "ArrowRight" ? 5000 : -5000));
+          break;
+        case "m":
+          mute();
+          break;
+        case "n":
+          s.next();
+          break;
+        case "p":
+          s.previous();
+          break;
+        case "f":
+          if (track && !document.fullscreenElement) {
+            setImmersiveRequested(true);
+            setQueueOpen(false);
+          }
+          void toggleFullscreen();
+          break;
+        case "l":
+          if (track) {
+            setQueueOpen(false);
+            setImmersiveRequested(!immersiveOpen);
+            if (immersiveOpen && document.fullscreenElement) void toggleFullscreen();
+          }
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+    }
+    window.addEventListener("keydown", key);
+    window.addEventListener("pointerdown", pointer);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("pointerdown", pointer);
+    };
+  }, [queueOpen, immersiveOpen, track, toggleFullscreen]);
 
   const openQueue = useCallback(() => setQueueOpen(true), []);
   const closeQueue = useCallback(() => setQueueOpen(false), []);
@@ -73,7 +176,10 @@ export function AppShell() {
     setQueueOpen(false);
     setImmersiveRequested(true);
   }, []);
-  const closeImmersive = useCallback(() => setImmersiveRequested(false), []);
+  const closeImmersive = useCallback(() => {
+    setImmersiveRequested(false);
+    if (document.fullscreenElement) void toggleFullscreen();
+  }, [toggleFullscreen]);
 
   const libraryReady = hasHydrated && isAttached;
 
@@ -100,7 +206,8 @@ export function AppShell() {
         />
       </div>
 
-      <div className="relative z-10 min-h-0 flex-1">
+      <FluidBackground track={playing ? track : null} active={!immersiveOpen} home />
+      <div inert={immersiveOpen || queueOpen} className="relative z-10 min-h-0 flex-1">
         <LibraryWorkspace libraryReady={libraryReady} />
       </div>
 
@@ -113,17 +220,25 @@ export function AppShell() {
 
       <ImmersiveView
         open={immersiveOpen}
+        fullscreen={fullscreen}
+        onFullscreen={toggleFullscreen}
+        queueOpen={queueOpen}
         track={track}
         onClose={closeImmersive}
         onOpenQueue={openQueue}
       />
 
-      <QueuePanel
-        open={queueOpen}
-        onClose={closeQueue}
-        onQueueEmptied={closeImmersive}
-      />
+      <QueuePanel open={queueOpen} onClose={closeQueue} onQueueEmptied={closeImmersive} />
 
+      <PlaylistDialog />
+      {notice && (
+        <div
+          role="status"
+          className="fixed top-6 left-1/2 -translate-x-1/2 z-[95] bg-zinc-800 rounded-lg p-3"
+        >
+          {notice}
+        </div>
+      )}
       {error ? (
         <div
           role="alert"

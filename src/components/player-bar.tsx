@@ -1,15 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
-import {
-  AudioLines,
-  Heart,
-  ListMusic,
-  Maximize2,
-  Music2,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
+import { Volume } from "./volume";
+import { AudioLines, Heart, ListMusic, Maximize2, Music2 } from "lucide-react";
 import { useCurrentTrackView } from "@/lib/player/use-current-track";
 import { usePlayerStore } from "@/lib/player/store";
 import { SeekBar } from "@/components/seek-bar";
@@ -29,36 +21,18 @@ export function PlayerBar({
 }) {
   const track = useCurrentTrackView();
   const queueCount = usePlayerStore((state) => state.tracks.length);
-  const isAttached = usePlayerStore((state) => state.isAttached);
-  const volume = usePlayerStore((state) => state.volume);
-  const favorites = usePlayerStore((state) => state.favorites);
-  const setVolume = usePlayerStore((state) => state.setVolume);
-  const toggleFavorite = usePlayerStore((state) => state.toggleFavorite);
 
-  const lastVolumeRef = useRef(volume > 0 ? volume : 80);
-  useEffect(() => {
-    if (volume > 0) lastVolumeRef.current = volume;
-  }, [volume]);
+  const favorites = usePlayerStore((state) => state.favorites);
+
+  const toggleFavorite = usePlayerStore((state) => state.toggleFavorite);
 
   const isFavorite = track ? favorites.includes(track.id) : false;
   const canOpenImmersive = Boolean(track);
-  const canMute = isAttached;
-
-  function toggleMute() {
-    if (!canMute) return;
-    if (volume > 0) {
-      lastVolumeRef.current = volume;
-      setVolume(0);
-    } else {
-      setVolume(lastVolumeRef.current || 80);
-    }
-  }
-
   return (
     <footer
       aria-hidden={immersiveOpen || undefined}
       inert={immersiveOpen ? true : undefined}
-      className="relative z-30 h-[88px] shrink-0 border-t border-white/[0.075] bg-[#131316]/95 px-5 backdrop-blur-2xl"
+      className="player-footer relative z-30 shrink-0 px-5"
     >
       <div className="grid h-full grid-cols-[minmax(0,1fr)_minmax(320px,42%)_minmax(0,1fr)] items-center gap-6">
         {/* Track identity */}
@@ -119,16 +93,10 @@ export function PlayerBar({
                   aria-pressed={isFavorite}
                   title={isFavorite ? "Remove from Favorites" : "Add to Favorites"}
                   className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors outline-none hover:bg-white/[0.08] focus-visible:bg-white/[0.1] ${
-                    isFavorite
-                      ? "text-[#FA2D48]"
-                      : "text-white/40 hover:text-white/85"
+                    isFavorite ? "text-[#FA2D48]" : "text-white/40 hover:text-white/85"
                   }`}
                 >
-                  <Heart
-                    size={13}
-                    fill={isFavorite ? "currentColor" : "none"}
-                    aria-hidden="true"
-                  />
+                  <Heart size={13} fill={isFavorite ? "currentColor" : "none"} aria-hidden="true" />
                 </button>
               ) : null}
             </div>
@@ -146,39 +114,7 @@ export function PlayerBar({
 
         {/* Volume + surfaces */}
         <div className="flex min-w-0 items-center justify-end gap-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={toggleMute}
-              disabled={!canMute}
-              aria-label={volume === 0 ? "Unmute" : "Mute"}
-              title={volume === 0 ? "Unmute" : "Mute"}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-white/48 transition-colors hover:bg-white/[0.06] hover:text-white/85 disabled:cursor-not-allowed disabled:opacity-35"
-            >
-              {volume === 0 ? (
-                <VolumeX size={15} aria-hidden="true" />
-              ) : (
-                <Volume2 size={15} aria-hidden="true" />
-              )}
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={volume}
-              onChange={(event) => setVolume(Number(event.target.value))}
-              disabled={!isAttached}
-              aria-label="Volume"
-              aria-valuetext={`${volume}%`}
-              className="player-range w-[82px] disabled:cursor-not-allowed"
-              style={{ "--progress": `${volume}%` } as CSSProperties}
-            />
-            <span className="w-8 text-right font-mono text-[10.5px] tabular-nums text-white/38">
-              {volume}%
-            </span>
-          </div>
-
+          <Volume />
           <button
             type="button"
             onClick={onOpenQueue}

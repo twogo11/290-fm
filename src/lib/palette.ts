@@ -89,7 +89,7 @@ export function hexToRgba(hex: string, alpha: number): string {
 function ambientHsl(hsl: HSL): HSL {
   return {
     h: hsl.h,
-    s: clamp(hsl.s * 1.18 + 0.06, 0.1, 0.86),
+    s: clamp(hsl.s * 1.24, 0, 0.86),
     l: clamp(hsl.l < 0.3 ? 0.42 : hsl.l > 0.72 ? 0.62 : hsl.l, 0.38, 0.66),
   };
 }
@@ -202,8 +202,8 @@ export function extractPaletteFromPixels(data: Uint8ClampedArray | readonly numb
   while (colors.length < 5) {
     const base = chosen.length > 0 ? chosen[variant % chosen.length] : { h: 350, s: 0.45, l: 0.46 };
     const shifted: HSL = {
-      h: (base.h + 31 * (variant + 1)) % 360,
-      s: clamp(base.s * 1.08 + 0.05, 0.12, 0.82),
+      h: base.h,
+      s: base.s,
       l: clamp(base.l + (variant % 2 === 0 ? 0.07 : -0.05), 0.34, 0.68),
     };
     chosen.push(shifted);
@@ -242,7 +242,7 @@ export const usePaletteStore = create<PaletteState>()(
       },
     }),
     {
-      name: "290fm-palettes-v1",
+      name: "290fm-palettes-v2",
       storage: createJSONStorage(() => localStorage),
       skipHydration: true,
       partialize: (state) => ({ palettes: state.palettes }),

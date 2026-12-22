@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
+import { useMemo, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { LocateFixed } from "lucide-react";
 import { formatTime } from "@/lib/format";
 import {
@@ -18,34 +12,11 @@ import {
   type LrcLine,
   type LyricsTextDocument,
 } from "@/lib/lyrics/lrc";
+import { usePersonal } from "@/lib/personal";
 import { LyricsClock } from "@/lib/lyrics/sync";
 import { usePlayerStore } from "@/lib/player/store";
 
-export type ReadyLyricsDocument = Extract<
-  LyricsTextDocument,
-  { kind: "synced" | "plain" }
->;
-
-interface ScrollAnimation {
-  from: number;
-  to: number;
-  start: number;
-  duration: number;
-}
-
-const EMPTY_LINES: LrcLine[] = [];
-const SCROLL_ANCHOR_RATIO = 0.4;
-const SCROLL_DURATION_MS = 620;
-
-function computeScrollTarget(viewport: HTMLElement, line: HTMLElement): number {
-  const viewportRect = viewport.getBoundingClientRect();
-  const lineRect = line.getBoundingClientRect();
-  const centerInContent =
-    lineRect.top - viewportRect.top + viewport.scrollTop + lineRect.height / 2;
-  const target = centerInContent - viewport.clientHeight * SCROLL_ANCHOR_RATIO;
-  const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-  return Math.min(maxScroll, Math.max(0, target));
-}
+export type ReadyLyricsDocument = Extract<LyricsTextDocument, { kind: "synced" | "plain" }>;
 
 function SyncedLyrics({
   document,
@@ -59,226 +30,184 @@ function SyncedLyrics({
   title: string;
 }) {
   const parsed = document.parsed;
-  const lines = parsed.lines.length > 0 ? parsed.lines : EMPTY_LINES;
+  const lines = useMemo(() => {
+    const first = parsed.lines[0];
+    return first?.startMs >= 3000
+      ? [{ startMs: 0, endMs: first.startMs, text: "", words: null }, ...parsed.lines]
+      : parsed.lines;
+  }, [parsed]);
   const [isFollowing, setIsFollowing] = useState(true);
-
   const scrollRef = useRef<HTMLDivElement>(null);
   const lineElsRef = useRef<Array<HTMLButtonElement | null>>([]);
-  const activeWordElsRef = useRef<HTMLElement[]>([]);
-  const wordProgressCacheRef = useRef<number[]>([]);
-  const activeWordsLineRef = useRef(-1);
-  const clockRef = useRef<LyricsClock>(new LyricsClock());
+  const controls = useRef({ stop: () => {}, resume: () => {} });
+  const reduced = usePersonal((s) => s.reduced);
+  const seek = usePlayerStore((s) => s.seek);
+  const playing = usePlayerStore((s) => active && s.isPlaying && !s.isBuffering);
 
-  const linesRef = useRef<LrcLine[]>(EMPTY_LINES);
-  const followRef = useRef(true);
-  const activeLineRef = useRef(-2);
-  const classesDirtyRef = useRef(true);
-  const needsRecenterRef = useRef(true);
-  const scrollAnimRef = useRef<ScrollAnimation | null>(null);
-
-  const seek = usePlayerStore((state) => state.seek);
-
-  // Feed widget position updates into the interpolation clock only while the
-  // immersive screen is open. Direct subscription avoids re-rendering lyrics.
-  useEffect(() => {
-    if (!active) return;
-    const clock = clockRef.current;
-
-    let lastKey = "";
-    let lastTimelineVersion = Number.NaN;
-    let lastTrackKey: string | null = null;
-
-    const apply = () => {
-      const state = usePlayerStore.getState();
-      const playing = state.isPlaying && !state.isLoading && !state.error;
-      const key = `${state.timelineVersion}|${state.positionMs}|${playing}|${state.isBuffering}|${trackKey}`;
-      if (key === lastKey) return;
-      lastKey = key;
-
-      const timelineChanged =
-        state.timelineVersion !== lastTimelineVersion || trackKey !== lastTrackKey;
-      lastTimelineVersion = state.timelineVersion;
-      lastTrackKey = trackKey;
-
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current;
+    if (!active || !viewport || !lines.length) return;
+    const column = viewport.firstElementChild as HTMLElement;
+    const elements = lineElsRef.current;
+    const clock = new LyricsClock();
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0,
+      index = -2,
+      version = -1;
+    let centers: number[] = [];
+    let following = true,
+      snap = true;
+    let spans: HTMLElement[] = [];
+    let lastWord = -2;
+    let animation: Animation | undefined;
+    const measure = () => {
+      const anchor = viewport.clientHeight * 0.47;
+      centers = elements.map((el) =>
+        el ? Math.max(0, el.offsetTop + el.offsetHeight / 2 - anchor) : 0,
+      );
+      snap = true;
+      schedule();
+    };
+    // Commit native scroll once, then animate the inverse offset back to zero.
+    // Only an explicit interruption needs to read an in-flight transform.
+    function interrupt() {
+      if (animation?.playState === "running") {
+        const y = new DOMMatrixReadOnly(getComputedStyle(column).transform).m42;
+        viewport!.scrollTop -= y;
+      }
+      animation?.cancel();
+      animation = undefined;
+    }
+    function center(instant: boolean) {
+      interrupt();
+      const from = viewport!.scrollTop;
+      const target = Math.round(centers[Math.max(0, index)] ?? 0);
+      viewport!.scrollTop = target;
+      if (!instant && !reduced && !motion.matches && Math.abs(target - from) > 1) {
+        animation = column.animate(
+          [
+            { transform: "translate3d(0," + (target - from) + "px,0)" },
+            { transform: "translate3d(0,0,0)" },
+          ],
+          { duration: 550, easing: "cubic-bezier(.22,.69,.24,1)" },
+        );
+      }
+    }
+    controls.current = {
+      stop() {
+        if (!following) return;
+        interrupt();
+        following = false;
+        setIsFollowing(false);
+      },
+      resume() {
+        following = true;
+        setIsFollowing(true);
+        center(false);
+      },
+    };
+    function schedule() {
+      if (!frame && !window.document.hidden) frame = requestAnimationFrame(tick);
+    }
+    function tick(now: number) {
+      frame = 0;
+      const time = toTimelineMs(clock.getPosition(now), parsed.offsetMs, 0);
+      const next = findActiveLineIndex(lines, time);
+      if (index !== next || snap) {
+        const previous = index;
+        index = next;
+        if (following) center(snap);
+        snap = false;
+        // Only the old and new neighborhoods change. Distant lines stay untouched.
+        for (const base of [previous, index]) {
+          if (base < 0) continue;
+          for (let i = Math.max(0, base - 3); i <= base + 3; i++) {
+            const el = elements[i];
+            if (!el) continue;
+            if (i === index) el.dataset.active = "true";
+            else delete el.dataset.active;
+            el.dataset.distance = String(index < 0 ? 4 : Math.min(4, Math.abs(i - index)));
+          }
+        }
+        spans = Array.from(elements[index]?.querySelectorAll<HTMLElement>("[data-word]") ?? []);
+        lastWord = -2;
+      }
+      const line = lines[index];
+      if (line?.words) {
+        const word = findActiveWordIndex(line.words, time);
+        if (lastWord !== word) {
+          spans.forEach((el, i) => el.style.setProperty("--wp", i < word ? "1" : "0"));
+          lastWord = word;
+        }
+        if (word >= 0)
+          spans[word]?.style.setProperty(
+            "--wp",
+            getWordProgress(line.words[word], time, line.endMs).toFixed(3),
+          );
+      }
+      if (clock.isPlaying()) schedule();
+    }
+    const sync = () => {
+      const s = usePlayerStore.getState();
+      const force = version !== s.timelineVersion;
+      version = s.timelineVersion;
+      if (force) {
+        snap = true;
+        following = true;
+        setIsFollowing(true);
+      }
       clock.sync({
-        positionMs: state.positionMs,
+        positionMs: s.positionMs,
         nowMs: performance.now(),
-        isPlaying: playing,
-        isBuffering: state.isBuffering,
+        isPlaying: s.isPlaying && !s.isLoading && !s.error,
+        isBuffering: s.isBuffering,
         trackKey,
-        force: timelineChanged,
+        force,
       });
+      schedule();
     };
-
-    apply();
-    return usePlayerStore.subscribe(apply);
-  }, [active, trackKey]);
-
-  // Single animation loop for line timing, word fill and auto-scroll. Mutates
-  // refs/DOM directly and never re-renders React.
-  useEffect(() => {
-    if (!active || lines.length === 0) return;
-    let rafId = 0;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    linesRef.current = lines;
-    activeLineRef.current = -2;
-    activeWordsLineRef.current = -1;
-    activeWordElsRef.current = [];
-    wordProgressCacheRef.current = [];
-    classesDirtyRef.current = true;
-    needsRecenterRef.current = true;
-    scrollAnimRef.current = null;
-
-    const tick = (now: number) => {
-      const clock = clockRef.current;
-      const linesNow = linesRef.current;
-      const timelineMs = toTimelineMs(clock.getPosition(now), parsed.offsetMs, 0);
-      const activeIndex = findActiveLineIndex(linesNow, timelineMs);
-
-      if (classesDirtyRef.current || activeIndex !== activeLineRef.current) {
-        classesDirtyRef.current = false;
-        activeLineRef.current = activeIndex;
-        const elements = lineElsRef.current;
-        for (let index = 0; index < linesNow.length; index += 1) {
-          const element = elements[index];
-          if (!element) continue;
-          const distance = activeIndex >= 0 ? Math.min(4, Math.abs(index - activeIndex)) : 4;
-          if (index === activeIndex) {
-            element.dataset.active = "true";
-            delete element.dataset.distance;
-          } else {
-            if (element.dataset.active) delete element.dataset.active;
-            element.dataset.distance = String(distance);
-          }
-        }
-        activeWordsLineRef.current = -1;
-        activeWordElsRef.current = [];
-        wordProgressCacheRef.current = [];
-        needsRecenterRef.current = true;
-        scrollAnimRef.current = null;
+    const unsubscribe = usePlayerStore.subscribe((s, p) => {
+      if (
+        s.positionMs !== p.positionMs ||
+        s.timelineVersion !== p.timelineVersion ||
+        s.isPlaying !== p.isPlaying ||
+        s.isBuffering !== p.isBuffering ||
+        s.isLoading !== p.isLoading ||
+        s.error !== p.error
+      )
+        sync();
+    });
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(column);
+    window.document.addEventListener("visibilitychange", sync);
+    measure();
+    sync();
+    return () => {
+      unsubscribe();
+      observer.disconnect();
+      window.document.removeEventListener("visibilitychange", sync);
+      cancelAnimationFrame(frame);
+      animation?.cancel();
+      elements[index]?.removeAttribute("data-active");
+      for (let i = index - 3; i <= index + 3; i++) {
+        const el = elements[i];
+        if (el) el.dataset.distance = "4";
       }
-
-      const activeLine = activeIndex >= 0 ? linesNow[activeIndex] : null;
-      if (activeLine?.words && activeLine.words.length > 0) {
-        if (activeWordsLineRef.current !== activeIndex) {
-          activeWordsLineRef.current = activeIndex;
-          const lineElement = lineElsRef.current[activeIndex];
-          activeWordElsRef.current = lineElement
-            ? Array.from(lineElement.querySelectorAll<HTMLElement>("[data-word]"))
-            : [];
-          wordProgressCacheRef.current = activeWordElsRef.current.map(() => -1);
-        }
-
-        const words = activeLine.words;
-        const spans = activeWordElsRef.current;
-        const cache = wordProgressCacheRef.current;
-        const activeWordIndex = findActiveWordIndex(words, timelineMs);
-        for (let index = 0; index < words.length; index += 1) {
-          const progress =
-            index < activeWordIndex
-              ? 1
-              : index > activeWordIndex
-                ? 0
-                : getWordProgress(words[index], timelineMs, activeLine.endMs);
-          const previous = cache[index] ?? -1;
-          if (
-            (progress === 0 && previous === 0) ||
-            (progress === 1 && previous === 1) ||
-            Math.abs(progress - previous) < 0.003
-          ) {
-            continue;
-          }
-          cache[index] = progress;
-          spans[index]?.style.setProperty("--wp", progress.toFixed(3));
-        }
-      } else {
-        activeWordsLineRef.current = -1;
-        activeWordElsRef.current = [];
-        wordProgressCacheRef.current = [];
-      }
-
-      const viewport = scrollRef.current;
-      if (viewport) {
-        if (needsRecenterRef.current && followRef.current) {
-          needsRecenterRef.current = false;
-          const lineElement = activeIndex >= 0 ? lineElsRef.current[activeIndex] : null;
-          const target = lineElement ? computeScrollTarget(viewport, lineElement) : 0;
-          const from = viewport.scrollTop;
-          if (reduceMotion || Math.abs(target - from) < 2) {
-            viewport.scrollTop = target;
-            scrollAnimRef.current = null;
-          } else {
-            scrollAnimRef.current = {
-              from,
-              to: target,
-              start: now,
-              duration: SCROLL_DURATION_MS,
-            };
-          }
-        }
-
-        const animation = scrollAnimRef.current;
-        if (animation) {
-          if (!followRef.current) {
-            scrollAnimRef.current = null;
-          } else {
-            const progress = Math.min(
-              1,
-              Math.max(0, (now - animation.start) / animation.duration),
-            );
-            const eased =
-              progress < 0.5
-                ? 4 * progress * progress * progress
-                : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-            viewport.scrollTop = animation.from + (animation.to - animation.from) * eased;
-            if (progress >= 1) scrollAnimRef.current = null;
-          }
-        }
-      }
-
-      rafId = window.requestAnimationFrame(tick);
     };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [active, lines, parsed.offsetMs]);
-
-  useEffect(() => {
-    const handleResize = () => {
-      needsRecenterRef.current = true;
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
+  }, [active, lines, parsed.offsetMs, trackKey, reduced]);
 
   function stopFollowing() {
-    scrollAnimRef.current = null;
-    if (followRef.current) {
-      followRef.current = false;
-      setIsFollowing(false);
-    }
+    controls.current.stop();
   }
-
   function resumeFollowing() {
-    followRef.current = true;
-    setIsFollowing(true);
-    scrollAnimRef.current = null;
-    needsRecenterRef.current = true;
+    controls.current.resume();
   }
-
   function handleLineClick(line: LrcLine) {
-    resumeFollowing();
     seek(linePlaybackMs(line, parsed.offsetMs, 0));
   }
-
   function handleScrollKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (
-      ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(
-        event.key,
-      )
-    ) {
-      stopFollowing();
-    }
+    if (["PageUp", "PageDown", "Home", "End", "Tab"].includes(event.key)) stopFollowing();
   }
 
   return (
@@ -292,6 +221,9 @@ function SyncedLyrics({
           tabIndex={0}
           onWheel={stopFollowing}
           onTouchMove={stopFollowing}
+          onFocus={(event) => {
+            if (event.target.matches("button:focus-visible")) stopFollowing();
+          }}
           onKeyDown={handleScrollKeyDown}
           className="lyrics-scroll immersive-lyrics-scroll h-full overflow-x-hidden overflow-y-auto outline-none"
           style={{
@@ -302,8 +234,8 @@ function SyncedLyrics({
           }}
         >
           <div
-            className="lyrics-lines relative flex flex-col items-start gap-3.5 px-1"
-            style={{ paddingTop: "30vh", paddingBottom: "42vh" }}
+            className="lyrics-lines relative flex flex-col items-start px-1"
+            data-playing={playing}
           >
             {lines.map((line, index) => {
               const atMs = linePlaybackMs(line, parsed.offsetMs, 0);
@@ -322,7 +254,9 @@ function SyncedLyrics({
                 >
                   {line.text.length === 0 ? (
                     <span className="lyric-instrumental" aria-hidden="true">
-                      • • •
+                      <i />
+                      <i />
+                      <i />
                     </span>
                   ) : line.words ? (
                     line.words.map((word, wordIndex) => (
@@ -395,19 +329,11 @@ export function ImmersiveLyrics({
   trackKey: string;
   title: string;
 }) {
-  const syncedDocument = useMemo(
-    () => (document.kind === "synced" ? document : null),
-    [document],
-  );
+  const syncedDocument = useMemo(() => (document.kind === "synced" ? document : null), [document]);
 
   if (syncedDocument) {
     return (
-      <SyncedLyrics
-        document={syncedDocument}
-        active={active}
-        trackKey={trackKey}
-        title={title}
-      />
+      <SyncedLyrics document={syncedDocument} active={active} trackKey={trackKey} title={title} />
     );
   }
 

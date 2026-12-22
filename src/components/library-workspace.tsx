@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ChevronLeft,
   Disc3,
@@ -25,6 +18,9 @@ import { usePlayerStore } from "@/lib/player/store";
 import { Sidebar, type LibraryView } from "@/components/sidebar";
 import { TrackArtwork } from "@/components/track-artwork";
 import { TrackContextMenu } from "@/components/track-context-menu";
+import { Home, selectTracks, mixes } from "./home";
+import { ListTools, SongRows } from "./playlists";
+import { usePersonal } from "@/lib/personal";
 import { TrackGrid } from "@/components/track-grid";
 import { TrackTable } from "@/components/track-table";
 
@@ -50,9 +46,7 @@ function EmptyState({
       </div>
       <h2 className="mt-4 text-[15px] font-semibold text-white/86">{title}</h2>
       {description ? (
-        <p className="mt-1.5 max-w-sm text-[12.5px] leading-relaxed text-white/42">
-          {description}
-        </p>
+        <p className="mt-1.5 max-w-sm text-[12.5px] leading-relaxed text-white/42">{description}</p>
       ) : null}
     </div>
   );
@@ -72,7 +66,7 @@ function LibraryHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="relative z-20 flex min-h-[68px] shrink-0 items-center justify-between gap-5 border-b border-white/[0.055] bg-[#0c0c0f]/88 px-8 py-3 backdrop-blur-xl">
+    <header className="relative z-20 flex min-h-[68px] shrink-0 items-center justify-between gap-5 border-b border-white/[0.055] px-8 py-3">
       <div className="min-w-0">
         {backLabel && onBack ? (
           <button
@@ -90,9 +84,7 @@ function LibraryHeader({
         >
           {title}
         </h1>
-        {subtitle ? (
-          <p className="mt-0.5 truncate text-[12px] text-white/42">{subtitle}</p>
-        ) : null}
+        {subtitle ? <p className="mt-0.5 truncate text-[12px] text-white/42">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
     </header>
@@ -100,7 +92,11 @@ function LibraryHeader({
 }
 
 export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
-  const [view, setView] = useState<LibraryView>("recent");
+  const [view, setView] = useState<LibraryView>("home");
+  const [selected, setSelected] = useState("");
+  const lists = usePersonal((s) => s.lists);
+  const userList = lists.find((l) => l.id === selected);
+  const collection = userList ?? mixes.find((l) => l.id === selected);
   const [query, setQuery] = useState("");
   const [selectedArtist, setSelectedArtist] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -120,7 +116,11 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (
+        !document.querySelector("dialog[open]") &&
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === "k"
+      ) {
         event.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -136,7 +136,8 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
   const searchResults = useMemo(() => {
     if (!isSearching) return [];
     return tracks.filter((track) => {
-      const haystack = `${track.title} ${track.artist} ${track.album ?? ""} ${track.id}`.toLowerCase();
+      const haystack =
+        `${track.title} ${track.artist} ${track.album ?? ""} ${track.id}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
   }, [tracks, normalizedQuery, isSearching]);
@@ -150,10 +151,7 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
     }
     return Array.from(groups.entries())
       .map(([artist, artistTracks]) => ({ artist, tracks: artistTracks }))
-      .sort(
-        (a, b) =>
-          b.tracks.length - a.tracks.length || a.artist.localeCompare(b.artist),
-      );
+      .sort((a, b) => b.tracks.length - a.tracks.length || a.artist.localeCompare(b.artist));
   }, [tracks]);
 
   const albumGroups = useMemo(() => {
@@ -204,6 +202,11 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
     setQuery("");
     setMenu(null);
   }, []);
+
+  function open(id: string) {
+    setSelected(id);
+    handleViewChange("list");
+  }
 
   const handleQueryChange = useCallback((nextQuery: string) => {
     setQuery(nextQuery);
@@ -282,6 +285,34 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
           description="Try a different title or artist."
         />
       );
+  } else if (view === "home" || (view === "list" && !collection)) {
+    header = null;
+    content = <Home tracks={tracks} ready={libraryReady} menu={openMenu} open={open} />;
+  } else if (view === "list" && collection) {
+    const songs = selectTracks(tracks, collection.ids);
+    header = (
+      <LibraryHeader
+        title={collection.name}
+        backLabel="Home"
+        onBack={() => handleViewChange("home")}
+        subtitle={songs.length + (songs.length === 1 ? " song" : " songs")}
+        actions={
+          <div className="flex gap-3">
+            {userList && <ListTools list={userList} />}
+            {playShuffleActions(songs)}
+          </div>
+        }
+      />
+    );
+    content = songs.length ? (
+      <SongRows tracks={songs} list={userList} menu={openMenu} ready={libraryReady} />
+    ) : (
+      <EmptyState
+        title="Your playlist is empty"
+        icon={Disc3}
+        description="Open a song’s menu and choose Add to playlist."
+      />
+    );
   } else if (view === "recent") {
     header = (
       <LibraryHeader
@@ -436,23 +467,38 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
     <>
       <div className="flex h-full min-h-0 w-full">
         <Sidebar
-          view={view}
+          view={view === "list" && !collection ? "home" : view}
           onViewChange={handleViewChange}
           query={query}
-          onQueryChange={handleQueryChange}
-          searchInputRef={searchInputRef}
+          selected={selected}
+          open={open}
           totalCount={tracks.length}
           favoritesCount={favoriteTracks.length}
         />
 
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[#0c0c0f]">
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-[320px] bg-[radial-gradient(900px_280px_at_28%_-20%,rgba(255,255,255,0.045),transparent_70%)]"
           />
           <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+            <label className="library-search">
+              <Search size={17} />
+              <input
+                type="search"
+                placeholder="Search songs, albums, artists"
+                aria-label="Search library"
+                ref={searchInputRef}
+                value={query}
+                onChange={(e) => handleQueryChange(e.target.value)}
+              />
+              {!query && <kbd>Ctrl K</kbd>}
+            </label>
             {header}
-            <div className="library-scroll min-h-0 flex-1 overflow-y-auto px-8 pb-12 pt-6">
+            <div
+              key={view + selected + isSearching + selectedArtist}
+              className="library-scroll min-h-0 flex-1 overflow-y-auto px-8 pb-12 pt-6"
+            >
               {content}
             </div>
           </div>

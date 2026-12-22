@@ -1,15 +1,9 @@
 "use client";
 
 import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useDialog } from "@/lib/personal";
 import { createPortal } from "react-dom";
-import {
-  Check,
-  ExternalLink,
-  Heart,
-  ListPlus,
-  ListStart,
-  Play,
-} from "lucide-react";
+import { Check, ExternalLink, Heart, ListPlus, ListStart, Play } from "lucide-react";
 import type { DisplayTrack } from "@/lib/metadata";
 import { usePlayerStore } from "@/lib/player/store";
 
@@ -134,6 +128,18 @@ export function TrackContextMenu({
           Add to Queue
         </button>
 
+        <button
+          type="button"
+          role="menuitem"
+          className={itemClass}
+          onClick={() => {
+            onClose();
+            useDialog.getState().show({ type: "add", trackId: track.id });
+          }}
+        >
+          <ListPlus size={14} />
+          Add to playlist
+        </button>
         <div className="my-1 h-px bg-white/[0.08]" role="separator" />
 
         <button

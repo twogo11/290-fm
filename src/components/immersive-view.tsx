@@ -1,105 +1,106 @@
 "use client";
-
-import { Heart, ListMusic, Minimize2, Music2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  Ellipsis,
+  Heart,
+  ListMusic,
+  ListPlus,
+  Maximize,
+  Minimize,
+  Repeat,
+  Shuffle,
+  Sparkles,
+} from "lucide-react";
 import type { DisplayTrack } from "@/lib/metadata";
 import { useTrackLyrics } from "@/lib/lyrics/remote";
 import { usePlayerStore } from "@/lib/player/store";
-import { FluidBackground } from "@/components/fluid-background";
-import { ImmersiveLyrics } from "@/components/immersive-lyrics";
-import { SeekBar } from "@/components/seek-bar";
-import { TrackArtwork } from "@/components/track-artwork";
-import { TransportControls } from "@/components/transport-controls";
+import { modes, useDialog, usePersonal } from "@/lib/personal";
+import { FluidBackground } from "./fluid-background";
+import { ImmersiveLyrics } from "./immersive-lyrics";
+import { SeekBar } from "./seek-bar";
+import { TrackArtwork } from "./track-artwork";
+import { TransportControls } from "./transport-controls";
+import { Volume } from "./volume";
 
-function NowPlayingPanel({
+function Extras({
   track,
-  layout,
-  favorite,
-  queueCount,
-  onToggleFavorite,
-  onOpenQueue,
+  onQueue,
+  onDone,
 }: {
   track: DisplayTrack;
-  layout: "side" | "centered";
-  favorite: boolean;
-  queueCount: number;
-  onToggleFavorite: () => void;
-  onOpenQueue: () => void;
+  onQueue: () => void;
+  onDone: () => void;
 }) {
-  const centered = layout === "centered";
-
+  const favorite = usePlayerStore((s) => s.favorites.includes(track.id));
+  const shuffle = usePlayerStore((s) => s.shuffle);
+  const repeat = usePlayerStore((s) => s.repeat);
+  const api = usePlayerStore.getState;
   return (
-    <div
-      className={`flex w-full flex-col ${
-        centered ? "max-w-[540px] items-center text-center" : "max-w-[460px] items-start text-left"
-      }`}
-    >
-      <div
-        key={track.artworkUrl ?? track.id}
-        className={`immersive-art relative aspect-square shrink-0 overflow-hidden rounded-[14px] bg-white/[0.05] shadow-[0_34px_90px_-22px_rgba(0,0,0,0.88)] ring-1 ring-white/[0.13] ${
-          centered ? "w-[min(46vh,410px)]" : "w-[min(100%,calc(100vh-372px),460px)]"
-        }`}
+    <>
+      <button onClick={() => api().toggleFavorite(track.id)}>
+        <Heart fill={favorite ? "currentColor" : "none"} />
+        {favorite ? "Remove from Favorites" : "Add to Favorites"}
+      </button>
+      <button
+        onClick={() => {
+          onDone();
+          useDialog.getState().show({ type: "add", trackId: track.id });
+        }}
       >
-        <TrackArtwork
-          src={track.artworkUrl}
-          alt={`${track.title} artwork`}
-          loading="eager"
-          className="h-full w-full"
-          iconClassName="h-12 w-12"
+        <ListPlus />
+        Add to playlist
+      </button>
+      <button onClick={() => api().toggleShuffle()} aria-pressed={shuffle}>
+        <Shuffle />
+        Shuffle {shuffle ? "on" : "off"}
+      </button>
+      <button onClick={() => api().cycleRepeat()}>
+        <Repeat />
+        Repeat {repeat}
+      </button>
+      <button onClick={onQueue}>
+        <ListMusic />
+        Queue
+      </button>
+    </>
+  );
+}
+
+function Effects() {
+  const { mode, intensity, reduced, configure } = usePersonal();
+  return (
+    <>
+      {modes.map((option) => (
+        <button
+          key={option}
+          aria-pressed={option === mode}
+          onClick={() => configure({ mode: option })}
+        >
+          {option}
+          {option === mode && <Check />}
+        </button>
+      ))}
+      <label>
+        Intensity{" "}
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={intensity}
+          onChange={(e) => configure({ intensity: e.target.valueAsNumber })}
         />
-      </div>
-
-      <div className={`mt-5 min-w-0 ${centered ? "w-full max-w-[500px]" : "w-full max-w-[440px]"}`}>
-        <h1
-          className="line-clamp-2 text-[clamp(1.4rem,1.9vw,1.85rem)] font-bold leading-[1.16] tracking-[-0.03em] text-white"
-          title={track.title}
-        >
-          {track.title}
-        </h1>
-        <p
-          className="mt-1.5 truncate text-[13.5px] leading-[1.4] text-white/52"
-          title={track.artist}
-        >
-          {track.artist}
-        </p>
-
-        <div className="mt-5 flex w-full flex-col items-center">
-          <TransportControls variant="immersive" />
-          <SeekBar className="mt-4 w-full" />
-          <div className="mt-4 flex items-center justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={onToggleFavorite}
-              aria-pressed={favorite}
-              aria-label={
-                favorite
-                  ? `Remove ${track.title} from favorites`
-                  : `Add ${track.title} to favorites`
-              }
-              className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[11.5px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/30 ${
-                favorite
-                  ? "border-[#FA2D48]/40 bg-[#FA2D48]/14 text-[#FA2D48] hover:bg-[#FA2D48]/20"
-                  : "border-white/[0.13] bg-black/20 text-white/68 hover:border-white/25 hover:bg-black/35 hover:text-white"
-              }`}
-            >
-              <Heart size={13} fill={favorite ? "currentColor" : "none"} aria-hidden="true" />
-              {favorite ? "Favorited" : "Favorite"}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenQueue}
-              aria-label={`Open queue, ${queueCount} ${queueCount === 1 ? "track" : "tracks"}`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.13] bg-black/20 px-3.5 text-[11.5px] font-medium text-white/68 transition-colors outline-none hover:border-white/25 hover:bg-black/35 hover:text-white focus-visible:ring-2 focus-visible:ring-white/30"
-            >
-              <ListMusic size={14} aria-hidden="true" />
-              Queue
-              <span className="min-w-[17px] rounded-full bg-white/[0.1] px-1 py-px text-center font-mono text-[10px] tabular-nums text-white/62">
-                {queueCount}
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      </label>
+      <label>
+        Reduce motion{" "}
+        <input
+          type="checkbox"
+          checked={reduced}
+          onChange={(e) => configure({ reduced: e.target.checked })}
+        />
+      </label>
+    </>
   );
 }
 
@@ -108,131 +109,219 @@ export function ImmersiveView({
   track,
   onClose,
   onOpenQueue,
+  fullscreen,
+  onFullscreen,
+  queueOpen,
 }: {
   open: boolean;
   track: DisplayTrack | null;
   onClose: () => void;
   onOpenQueue: () => void;
+  fullscreen: boolean;
+  onFullscreen: () => void;
+  queueOpen: boolean;
 }) {
-  const lyrics = useTrackLyrics(track?.lyricsUrl ?? null);
-  const favorites = usePlayerStore((state) => state.favorites);
-  const queueCount = usePlayerStore((state) => state.tracks.length);
-  const toggleFavorite = usePlayerStore((state) => state.toggleFavorite);
-
-  const favorite = track ? favorites.includes(track.id) : false;
-  const hasLyrics =
-    Boolean(track) && lyrics.status === "ready" && lyrics.document !== null;
-  const sideLayout = hasLyrics && track !== null && lyrics.document !== null;
-
+  const lyrics = useTrackLyrics(track?.lyricsUrl);
+  const [panel, setPanel] = useState<"more" | "effects" | null>(null);
+  const root = useRef<HTMLElement>(null);
+  const deck = useRef<HTMLElement>(null);
+  const previous = useRef<DOMRect | null>(null);
+  const reduced = usePersonal((s) => s.reduced);
+  const side = Boolean(lyrics.status === "ready" && lyrics.document);
+  // Only measure when the layout switches or the viewport changes.
+  useLayoutEffect(() => {
+    const node = deck.current;
+    if (!open || !node) {
+      previous.current = null;
+      return;
+    }
+    const from = previous.current;
+    const to = node.getBoundingClientRect();
+    previous.current = to;
+    const resize = () => {
+      previous.current = node.getBoundingClientRect();
+    };
+    window.addEventListener("resize", resize);
+    const delta = from ? from.x + from.width / 2 - to.x - to.width / 2 : 0;
+    const animation =
+      from &&
+      Math.abs(delta) > 1 &&
+      !reduced &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? node.animate(
+            [
+              { transform: "translateX(" + delta + "px) scale(" + from.width / to.width + ")" },
+              { transform: "none" },
+            ],
+            { duration: 490, easing: "cubic-bezier(.22,.69,.24,1)" },
+          )
+        : null;
+    return () => {
+      animation?.cancel();
+      window.removeEventListener("resize", resize);
+    };
+  }, [open, side, reduced]);
+  const popup = useRef<HTMLDivElement>(null);
+  const dialog = useDialog((s) => s.action);
+  const visible = panel && open && !queueOpen && !dialog;
+  useEffect(() => {
+    if (!open) return;
+    const el = root.current!;
+    let timeout: number;
+    let dragging = false;
+    function wake() {
+      clearTimeout(timeout);
+      el.removeAttribute("data-idle");
+      if (fullscreen && !panel && !queueOpen && !dialog && !dragging) {
+        timeout = window.setTimeout(() => el.setAttribute("data-idle", ""), 3100);
+      }
+    }
+    function down(e: PointerEvent) {
+      dragging = true;
+      if (!popup.current?.contains(e.target as Node)) setPanel(null);
+      wake();
+    }
+    function up() {
+      dragging = false;
+      wake();
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === "Escape" && panel) {
+        e.preventDefault();
+        setPanel(null);
+        popup.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
+      }
+      wake();
+    }
+    wake();
+    window.addEventListener("pointermove", wake);
+    window.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("keydown", key);
+    return () => {
+      clearTimeout(timeout);
+      el.removeAttribute("data-idle");
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("keydown", key);
+    };
+  }, [open, fullscreen, panel, queueOpen, dialog]);
+  const close = () => {
+    setPanel(null);
+    onClose();
+  };
+  const ready = lyrics.status === "ready" && lyrics.document;
+  const Full = fullscreen ? Minimize : Maximize;
   return (
     <section
+      ref={root}
       aria-label="Immersive player"
-      aria-hidden={!open || undefined}
-      inert={!open ? true : undefined}
-      className={`immersive-view fixed inset-0 z-50 overflow-hidden text-white transition-[opacity,transform] duration-[420ms] ease-[cubic-bezier(0.22,0.61,0.36,1)] ${
-        open
-          ? "pointer-events-auto scale-100 opacity-100"
-          : "pointer-events-none scale-[1.015] opacity-0"
-      }`}
+      inert={!open || queueOpen}
+      aria-hidden={!open}
+      className="immersive-view fixed inset-0 z-50 overflow-hidden text-white"
     >
-      <FluidBackground artworkUrl={track?.artworkUrl ?? null} active={open} />
-
-      <div className="relative z-10 flex h-full min-h-0 flex-col">
-        <header className="flex h-16 shrink-0 items-center justify-between gap-4 px-[clamp(1.5rem,3.2vw,3rem)]">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex items-baseline rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-white/50"
-              aria-label="290 FM — exit immersive view"
-              title="Back to library"
-            >
-              <span className="text-[18px] font-bold leading-none tracking-[-0.045em] text-white">
-                290
-              </span>
-              <span className="ml-1.5 text-[10.5px] font-bold leading-none tracking-[0.12em] text-[#FA2D48]">
-                FM
-              </span>
-            </button>
-            <span className="h-3.5 w-px bg-white/15" aria-hidden="true" />
-            <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.18em] text-white/42">
-              Now Playing
-            </span>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-4">
-            <a
-              href={track?.soundcloudUrl ?? "https://soundcloud.com"}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hidden text-[11px] text-white/36 underline decoration-white/15 underline-offset-2 transition-colors hover:text-white/70 sm:inline"
-            >
-              Powered by SoundCloud
-            </a>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Exit immersive view"
-              className="inline-flex h-8 items-center gap-2 rounded-full border border-white/[0.14] bg-black/25 px-3.5 text-[12px] font-medium text-white/86 backdrop-blur-md transition-colors outline-none hover:border-white/25 hover:bg-black/40 hover:text-white focus-visible:ring-2 focus-visible:ring-white/35"
-            >
-              <Minimize2 size={14} aria-hidden="true" />
-              Exit
-              <kbd className="hidden rounded border border-white/12 px-1 font-mono text-[9.5px] leading-[1.35] text-white/40 lg:inline">
-                Esc
-              </kbd>
-            </button>
-          </div>
-        </header>
-
-        {!track ? (
-          <main className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 pb-10 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-black/20 text-white/40">
-              <Music2 size={22} strokeWidth={1.5} aria-hidden="true" />
-            </div>
-            <p className="mt-4 text-[17px] font-semibold text-white/88">Nothing playing</p>
-            <button
-              type="button"
-              onClick={onClose}
-              className="mt-5 inline-flex h-9 items-center rounded-full bg-white px-4 text-[12.5px] font-semibold text-zinc-950 transition-colors hover:bg-white/90"
-            >
-              Back to Library
-            </button>
-          </main>
-        ) : sideLayout && lyrics.document ? (
-          <main className="grid min-h-0 flex-1 grid-cols-[minmax(330px,35%)_minmax(0,1fr)] items-stretch gap-[clamp(2.25rem,5vw,5.5rem)] px-[clamp(2rem,4vw,4.5rem)] pb-6 pt-1">
-            <section aria-label="Now playing" className="flex min-h-0 items-center justify-center">
-              <NowPlayingPanel
-                track={track}
-                layout="side"
-                favorite={favorite}
-                queueCount={queueCount}
-                onToggleFavorite={() => toggleFavorite(track.id)}
-                onOpenQueue={onOpenQueue}
-              />
+      <FluidBackground track={track} active={open} />
+      {track && (
+        <>
+          <button
+            className="corner chrome"
+            onClick={close}
+            aria-label="Back to library"
+            title="Back to library"
+          >
+            <ChevronDown />
+          </button>
+          <button
+            className="corner maximize chrome"
+            onClick={onFullscreen}
+            aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            title="Fullscreen (F)"
+          >
+            <Full size={19} />
+          </button>
+          <main className="stage" data-side={side}>
+            <section aria-label="Now playing" className="deck" ref={deck}>
+              <div key={track.artworkUrl ?? track.id} className="immersive-art">
+                <TrackArtwork
+                  src={track.artworkUrl}
+                  alt={track.title + " artwork"}
+                  loading="eager"
+                  className="h-full w-full"
+                />
+              </div>
+              <div className="identity">
+                <h1 title={track.title}>{track.title}</h1>
+                <p>{track.artist}</p>
+              </div>
+              <div className="chrome">
+                <SeekBar className="deck-seek" />
+                <div className="deck-actions" ref={popup}>
+                  <button
+                    aria-label="More actions"
+                    aria-expanded={panel === "more"}
+                    onClick={() => setPanel(panel === "more" ? null : "more")}
+                  >
+                    <Ellipsis />
+                  </button>
+                  <TransportControls variant="immersive" />
+                  <button
+                    aria-label="Visualizer"
+                    title="Visualizer"
+                    aria-expanded={panel === "effects"}
+                    onClick={() => setPanel(panel === "effects" ? null : "effects")}
+                  >
+                    <Sparkles size={19} />
+                  </button>
+                  {visible && (
+                    <div
+                      data-popover={panel}
+                      className="popover"
+                      onBlur={(e) => {
+                        if (e.relatedTarget && !popup.current?.contains(e.relatedTarget))
+                          setPanel(null);
+                      }}
+                    >
+                      {panel === "more" ? (
+                        <Extras
+                          onDone={() => setPanel(null)}
+                          track={track}
+                          onQueue={() => {
+                            setPanel(null);
+                            onOpenQueue();
+                          }}
+                        />
+                      ) : (
+                        <Effects />
+                      )}
+                    </div>
+                  )}
+                </div>
+                <Volume />
+              </div>
             </section>
-            <div className="min-h-0 min-w-0 py-1">
+            {ready && (
               <ImmersiveLyrics
                 key={track.id}
-                document={lyrics.document}
+                document={ready}
                 active={open}
                 trackKey={track.soundcloudUrl}
                 title={track.title}
               />
-            </div>
+            )}
           </main>
-        ) : (
-          <main className="flex min-h-0 flex-1 items-center justify-center px-[clamp(1.5rem,4vw,4rem)] pb-8 pt-1">
-            <NowPlayingPanel
-              track={track}
-              layout="centered"
-              favorite={favorite}
-              queueCount={queueCount}
-              onToggleFavorite={() => toggleFavorite(track.id)}
-              onOpenQueue={onOpenQueue}
-            />
-          </main>
-        )}
-      </div>
+          <a
+            className="credit"
+            href={track.soundcloudUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Powered by SoundCloud
+          </a>
+        </>
+      )}
     </section>
   );
 }

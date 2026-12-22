@@ -1,0 +1,254 @@
+.atmosphere,
+.mesh,
+.veil,
+.edge,
+.rim,
+.pulse {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.atmosphere {
+  background: #111114;
+}
+.mesh {
+  background: #101012;
+  animation: reveal 1.75s ease-in-out both;
+}
+.mesh > div {
+  position: absolute;
+  inset: -24% -18%;
+  animation: drift 24s ease-in-out infinite;
+  background:
+    radial-gradient(ellipse 42% 32% at 24% 36%, var(--c0), transparent 99%),
+    radial-gradient(ellipse 38% 32% at 76% 72%, var(--c1), transparent 99%);
+}
+.mesh > div:nth-child(2) {
+  animation-duration: 29s;
+  animation-direction: reverse;
+  background:
+    radial-gradient(ellipse 32% 28% at 18% 63%, var(--c3), transparent),
+    radial-gradient(ellipse 43% 25% at 55% 63%, var(--c2), transparent);
+  opacity: 0.86;
+}
+.mesh > div:nth-child(3) {
+  animation-duration: 21s;
+  animation-delay: -7s;
+  background: radial-gradient(ellipse 36% 30% at 61% 77%, var(--c4), transparent);
+  opacity: 0.62;
+}
+.veil {
+  background:
+    linear-gradient(110deg, #08080b36, #08080b70 52%, #08080b82),
+    linear-gradient(#09090d66, transparent 47%, #09090d3b);
+}
+.shell-sky .mesh {
+  background: linear-gradient(155deg, var(--c1), var(--c0) 44%, var(--c3) 86%);
+}
+.shell-sky .mesh > div {
+  animation: none;
+  opacity: 0.7;
+}
+.shell-sky .veil {
+  background: linear-gradient(155deg, #08080b90, #08080bc9 60%, #08080ba3);
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate3d(-6%, -3%, 0) rotate(9deg) scale(1.02);
+  }
+  36% {
+    transform: translate3d(9%, 6%, 0) rotate(-8deg) scale(1.18);
+  }
+  70% {
+    transform: translate3d(4%, -7%, 0) rotate(7deg) scale(1.05);
+  }
+}
+.edge {
+  color: color-mix(in srgb, var(--edge) 68%, white);
+  transition: opacity 0.4s;
+}
+.rim,
+.pulse {
+  border: 1px solid currentColor;
+  box-shadow:
+    inset 0 0 10px currentColor,
+    inset 0 0 42px var(--edge);
+  opacity: 0;
+}
+.rim {
+  opacity: 0.38;
+  animation: breathe var(--breath) ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  from {
+    opacity: 0.24;
+  }
+  to {
+    opacity: 0.7;
+  }
+}
+.traveler {
+  opacity: 0.88;
+  position: absolute;
+  top: 0;
+  left: 0;
+  offset-path: inset(1px round 18px);
+  width: 19vw;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, currentColor, white, currentColor, transparent);
+  animation: orbit var(--orbit) linear infinite;
+}
+.traveler:before {
+  content: "";
+  position: absolute;
+  inset: -19px 0;
+  background: radial-gradient(ellipse, currentColor, transparent 70%);
+  opacity: 0.65;
+}
+@keyframes orbit {
+  from {
+    offset-distance: 3%;
+  }
+  to {
+    offset-distance: 103%;
+  }
+}
+.edge svg {
+  position: absolute;
+  opacity: 0;
+  animation: glint var(--breath) ease-in-out infinite;
+}
+@keyframes glint {
+  0%,
+  34%,
+  100% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  59% {
+    opacity: 0.86;
+    transform: scale(1);
+  }
+}
+.edge[data-running="false"] *,
+.atmosphere[data-active="false"] .mesh > div,
+html[data-hidden] * {
+  animation-play-state: paused !important;
+}
+@media (max-height: 640px) {
+  .stage {
+    --cover: min(28vw, 46vh);
+    grid-template-columns: min(47vh, 43vw);
+  }
+  .identity {
+    margin-top: 9px;
+  }
+  .deck .volume {
+    margin-top: 0;
+  }
+}
+@media (max-width: 1100px) {
+  .mixes {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .sidebar {
+    width: 185px;
+    padding: 0 6px;
+  }
+  .player-footer .volume input {
+    width: 65px;
+  }
+  .player-footer button[title="Queue"] span {
+    display: none;
+  }
+  .stage[data-side="true"] {
+    grid-template-columns: 35vw 46vw;
+    gap: 6vw;
+  }
+}
+@media (max-width: 780px) {
+  .sidebar {
+    width: 145px;
+  }
+  .sidebar nav li button {
+    font-size: 12px;
+    gap: 5px;
+    padding: 0 4px;
+  }
+  .library-scroll {
+    padding-inline: 16px;
+  }
+  .today .song-rows,
+  .history {
+    grid-template-columns: 1fr;
+    row-gap: 0;
+  }
+  .history {
+    gap: 24px;
+  }
+  .player-footer > div {
+    grid-template-columns: 1fr 1fr auto;
+    gap: 6px;
+  }
+  .player-footer .volume input {
+    display: none;
+  }
+  .player-footer {
+    padding-inline: 8px;
+  }
+  .stage[data-side="true"] {
+    display: flex;
+    flex-direction: column;
+    gap: 1vh;
+    padding: 6vh 7vw 4vh;
+  }
+  .stage[data-side="true"] .deck {
+    width: min(80vw, 420px);
+    display: grid;
+    gap: 8px;
+    grid-template-columns: 76px 1fr;
+    align-items: center;
+  }
+  .stage[data-side="true"] .chrome {
+    grid-column: 1/-1;
+  }
+  .stage[data-side="true"] section[aria-label^="Lyrics"] {
+    width: 100%;
+  }
+  .corner {
+    top: 5px;
+    left: 8px;
+  }
+  .maximize {
+    left: auto;
+    right: 8px;
+  }
+  .stage {
+    grid-template-columns: min(76vw, 51vh);
+  }
+  .lyric-line {
+    font-size: 24px;
+  }
+}
+html[data-reduced] * {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import snapshot from "../../data/soundcloud-metadata.json";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { CATALOG, CATALOG_BY_ID, CATALOG_IDS, isCatalogTrackId } from "@/lib/catalog";
@@ -35,10 +36,18 @@ interface MetadataState {
   prune: (validIds: ReadonlySet<string>) => void;
 }
 
+// Match on URL so changing a catalog entry cannot attach another upload's metadata.
+const byUrl: Record<string, ResolvedMetadata> = snapshot;
+const initialMetadata: Record<string, ResolvedMetadata> = {};
+for (const track of CATALOG) {
+  const entry = byUrl[track.soundcloudUrl];
+  if (entry) initialMetadata[track.id] = entry;
+}
+
 export const useMetadataStore = create<MetadataState>()(
   persist(
     (set) => ({
-      byTrackId: {},
+      byTrackId: initialMetadata,
       hasHydrated: false,
 
       setHydrated(value) {
@@ -88,6 +97,18 @@ export const useMetadataStore = create<MetadataState>()(
       name: "290fm-metadata-v1",
       storage: createJSONStorage(() => localStorage),
       skipHydration: true,
+      merge: (persisted, current) => {
+        const cached = (persisted as Partial<MetadataState> | null)?.byTrackId ?? {};
+        const byTrackId = { ...initialMetadata };
+        for (const [id, entry] of Object.entries(cached)) {
+          const seed = initialMetadata[id];
+          if (!seed) byTrackId[id] = entry;
+          else if (entry.source === "widget" && entry.soundcloudId === seed.soundcloudId) {
+            byTrackId[id] = { ...seed, ...entry };
+          }
+        }
+        return { ...current, byTrackId };
+      },
       partialize: (state) => ({ byTrackId: state.byTrackId }),
     },
   ),

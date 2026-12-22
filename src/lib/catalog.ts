@@ -14,6 +14,15 @@ export interface CatalogTrack {
   artworkUrl?: string | null;
   album?: string;
   durationMs?: number;
+  mood?: string;
+  genre?: string;
+  bpm?: number | null;
+  beatOffsetMs?: number | null;
+  beatMapUrl?: string | null;
+  beatsMs?: number[];
+  visualizer?: { preset?: string; intensity?: number };
+  palette?: string[];
+  playlists?: string[];
 }
 
 export const CATALOG: readonly CatalogTrack[] = rawTracks as CatalogTrack[];

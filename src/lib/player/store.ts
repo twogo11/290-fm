@@ -29,6 +29,7 @@ interface PersistedPlayerState {
   tracks: PlayerTrack[];
   currentIndex: number;
   volume: number;
+  lastVolume: number;
   shuffle: boolean;
   repeat: RepeatMode;
   lastPositionMs: number;
@@ -46,6 +47,7 @@ export interface PlayerState extends PersistedPlayerState {
   durationMs: number;
   /** Incremented on discontinuities (seek, track load, restart) for immediate lyric resync. */
   timelineVersion: number;
+  playSession: number;
   error: string | null;
   attach: (iframe: HTMLIFrameElement) => Promise<void>;
   playAll: (trackIds?: readonly string[]) => void;
@@ -260,6 +262,7 @@ function loadTrack(index: number, autoPlay: boolean, resumeMs = 0) {
     positionMs: resumeMs,
     durationMs: track.durationMs,
     timelineVersion: usePlayerStore.getState().timelineVersion + 1,
+    playSession: state.playSession + 1,
     isLoading: true,
     isBuffering: false,
     isPlaying: false,
@@ -478,7 +481,9 @@ function handlePlayProgress(payload: SoundCloudProgressEvent | undefined) {
   }
 
   const patch: Partial<PlayerState> = {};
-  if (position !== state.positionMs) patch.positionMs = position;
+  // Widget progress can arrive every frame. Keep UI/persistence at ~10 Hz.
+  // Polling, explicit seeks and pause still apply their authoritative samples.
+  if (Math.abs(position - state.positionMs) >= 100) patch.positionMs = position;
   if (state.isPlaying && state.isBuffering) patch.isBuffering = false;
 
   const second = Math.floor(position / 1_000);
@@ -545,6 +550,7 @@ function advance(auto: boolean) {
 
 function handleFinish() {
   stopPolling();
+  usePlayerStore.setState(prev => ({playSession:prev.playSession + 1}));
   const state = usePlayerStore.getState();
   usePlayerStore.setState({ isPlaying: false, isBuffering: false });
 
@@ -605,6 +611,7 @@ export const usePlayerStore = create<PlayerState>()(
       tracks: [],
       currentIndex: -1,
       volume: 80,
+      lastVolume: 80,
       shuffle: false,
       repeat: "off",
       lastPositionMs: 0,
@@ -617,6 +624,7 @@ export const usePlayerStore = create<PlayerState>()(
       isPlaying: false,
       positionMs: 0,
       durationMs: 0,
+      playSession: 0,
       timelineVersion: 0,
       error: null,
 
@@ -948,7 +956,7 @@ export const usePlayerStore = create<PlayerState>()(
         if (!Number.isFinite(volume)) return;
         const nextVolume = clampVolume(volume);
         adapter?.setVolume(nextVolume);
-        set({ volume: nextVolume });
+        set({ volume: nextVolume, lastVolume: nextVolume || get().lastVolume });
       },
 
       toggleShuffle() {
@@ -991,6 +999,7 @@ export const usePlayerStore = create<PlayerState>()(
         tracks: state.tracks,
         currentIndex: state.currentIndex,
         volume: state.volume,
+        lastVolume: state.lastVolume,
         shuffle: state.shuffle,
         repeat: state.repeat,
         lastPositionMs: state.lastPositionMs,
@@ -1046,6 +1055,7 @@ export const usePlayerStore = create<PlayerState>()(
           tracks,
           currentIndex,
           volume,
+          lastVolume: volume || (typeof raw.lastVolume === "number" && clampVolume(raw.lastVolume)) || 80,
           shuffle: Boolean(raw.shuffle),
           repeat,
           lastPositionMs,
