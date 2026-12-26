@@ -86,6 +86,8 @@ let loadToken = 0;
 let loadedTrackId: string | null = null;
 let trackReady = false;
 let pendingAutoPlay = false;
+let playbackRequested = false;
+let finishArmed = false;
 let pendingAttachAutoPlay = false;
 let pendingResumeMs = 0;
 let loadTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -173,6 +175,7 @@ function stopPolling() {
 
 function clearPendingPlayback() {
   loadToken += 1;
+  playbackRequested = finishArmed = false;
   loadedTrackId = null;
   trackReady = false;
   pendingAutoPlay = false;
@@ -190,8 +193,9 @@ function startPolling() {
 
     const token = loadToken;
     const currentAdapter = adapter;
+    const version = stateVersion;
     void currentAdapter.getPosition().then((rawPosition) => {
-      if (token !== loadToken || adapter !== currentAdapter) return;
+      if (token !== loadToken || adapter !== currentAdapter || version !== stateVersion) return;
       if (Date.now() < ignorePollUntil) return;
 
       const state = usePlayerStore.getState();
@@ -203,6 +207,13 @@ function startPolling() {
       if (advanced) {
         lastAdvanceAt = now;
         lastPolledPosition = position;
+      }
+
+      // Recover a missed FINISH only at the endpoint, using the existing poll.
+      if (!advanced && finishArmed && state.durationMs > 0 && position >= state.durationMs - 150) {
+        void currentAdapter.isPaused().then((paused) => {
+          if (paused && token === loadToken && version === stateVersion) handleFinish();
+        });
       }
 
       const stalled =
@@ -247,7 +258,8 @@ function loadTrack(index: number, autoPlay: boolean, resumeMs = 0) {
   stateVersion += 1;
   loadedTrackId = track.id;
   trackReady = false;
-  pendingAutoPlay = autoPlay;
+  playbackRequested = pendingAutoPlay = autoPlay;
+  finishArmed = false;
   pendingResumeMs = resumeMs;
   lastPolledPosition = -1;
   lastAdvanceAt = Date.now();
@@ -303,7 +315,7 @@ function handleReady(token: number) {
   if (token === 0 || token !== loadToken || !adapter) return;
   const currentAdapter = adapter;
   const trackId = loadedTrackId;
-  clearLoadTimeout();
+  if (!trackId || trackReady) return;
 
   void Promise.all([
     currentAdapter.getCurrentSound(),
@@ -314,7 +326,12 @@ function handleReady(token: number) {
     const state = usePlayerStore.getState();
     const trackIndex = state.currentIndex;
     const currentTrack = state.tracks[trackIndex];
-    if (!currentTrack || currentTrack.id !== trackId) return;
+    if (!currentTrack || currentTrack.id !== trackId || trackReady || loadedTrackId !== trackId) return;
+    const expectedId = useMetadataStore.getState().byTrackId[trackId]?.soundcloudId;
+    if (sound?.permalink_url && sound.permalink_url !== currentTrack.url &&
+        (!expectedId || String(sound.id) !== expectedId) &&
+        state.tracks.some((track) => track.url === sound.permalink_url)) return;
+    clearLoadTimeout();
 
     const durationMs = Math.max(
       0,
@@ -387,16 +404,24 @@ function handleReady(token: number) {
     currentAdapter.setVolume(usePlayerStore.getState().volume);
     if (resumeMs > 0) currentAdapter.seekTo(resumeMs);
 
-    if (shouldPlay) {
+    if (!shouldPlay) {
+      currentAdapter.pause();
+    } else {
       currentAdapter.play();
       startPlayStartTimeout(token);
+      // Autoplay can emit PLAY before READY metadata resolves.
+      handlePlay();
       startPolling();
     }
   });
 }
 
 function handlePlay() {
-  if (!adapter) return;
+  if (!adapter || !trackReady) return;
+  if (!playbackRequested) {
+    adapter.pause();
+    return;
+  }
   const currentAdapter = adapter;
   const token = loadToken;
   const version = ++stateVersion;
@@ -410,12 +435,14 @@ function handlePlay() {
     }
 
     if (paused) {
+      if (playStartTimeout) return;
       stopPolling();
       usePlayerStore.setState({ isPlaying: false, isBuffering: false });
       return;
     }
 
     clearPlayStartTimeout();
+    finishArmed = true;
     const state = usePlayerStore.getState();
     lastAdvanceAt = Date.now();
     lastPolledPosition = state.positionMs;
@@ -431,10 +458,11 @@ function handlePlay() {
 }
 
 function handlePause() {
-  stateVersion += 1;
+  if (!trackReady || (playbackRequested && !finishArmed)) return;
+  const version = ++stateVersion;
   clearPlayStartTimeout();
   stopPolling();
-  if (!adapter || !trackReady || usePlayerStore.getState().isLoading) {
+  if (!adapter || usePlayerStore.getState().isLoading) {
     usePlayerStore.setState({ isPlaying: false, isBuffering: false });
     return;
   }
@@ -442,8 +470,13 @@ function handlePause() {
   const currentAdapter = adapter;
   const token = loadToken;
   void currentAdapter.getPosition().then((rawPosition) => {
-    if (token !== loadToken || adapter !== currentAdapter) return;
-    const position = clampPosition(rawPosition, usePlayerStore.getState().durationMs);
+    if (token !== loadToken || adapter !== currentAdapter || version !== stateVersion) return;
+    const { durationMs } = usePlayerStore.getState();
+    const position = clampPosition(rawPosition, durationMs);
+    if (finishArmed && durationMs > 0 && position >= durationMs - 150) {
+      handleFinish();
+      return;
+    }
     lastPolledPosition = position;
     lastSavedSecond = Math.floor(position / 1_000);
     usePlayerStore.setState({
@@ -457,7 +490,7 @@ function handlePause() {
 
 function handleSeek(payload: SoundCloudProgressEvent | undefined) {
   const state = usePlayerStore.getState();
-  if (typeof payload?.currentPosition !== "number") return;
+  if (!trackReady || typeof payload?.currentPosition !== "number") return;
   const position = clampPosition(payload.currentPosition, state.durationMs);
   lastAdvanceAt = Date.now();
   lastPolledPosition = position;
@@ -472,7 +505,7 @@ function handleSeek(payload: SoundCloudProgressEvent | undefined) {
 
 function handlePlayProgress(payload: SoundCloudProgressEvent | undefined) {
   const state = usePlayerStore.getState();
-  if (typeof payload?.currentPosition !== "number") return;
+  if (!trackReady || typeof payload?.currentPosition !== "number") return;
   const now = Date.now();
   const position = clampPosition(payload.currentPosition, state.durationMs);
   if (Math.abs(position - lastPolledPosition) >= 1) {
@@ -549,16 +582,15 @@ function advance(auto: boolean) {
 }
 
 function handleFinish() {
-  stopPolling();
-  usePlayerStore.setState(prev => ({playSession:prev.playSession + 1}));
   const state = usePlayerStore.getState();
-  usePlayerStore.setState({ isPlaying: false, isBuffering: false });
+  if (!adapter || !finishArmed || !playbackRequested || !trackReady ||
+      loadedTrackId !== state.tracks[state.currentIndex]?.id) return;
+  finishArmed = false;
+  stateVersion += 1;
+  clearPlayStartTimeout();
+  stopPolling();
 
-  if (state.repeat === "one" && state.tracks.length > 0) {
-    if (!adapter || !trackReady) {
-      loadTrack(state.currentIndex, true, 0);
-      return;
-    }
+  if (state.repeat === "one") {
     adapter.seekTo(0);
     lastAdvanceAt = Date.now();
     lastPolledPosition = 0;
@@ -567,7 +599,9 @@ function handleFinish() {
     usePlayerStore.setState((prev) => ({
       positionMs: 0,
       lastPositionMs: 0,
+      isPlaying: false,
       isBuffering: true,
+      playSession: prev.playSession + 1,
       timelineVersion: prev.timelineVersion + 1,
     }));
     adapter.play();
@@ -854,6 +888,7 @@ export const usePlayerStore = create<PlayerState>()(
         const track = state.tracks[state.currentIndex];
         if (!track || !adapter) return;
 
+        playbackRequested = true;
         if (loadedTrackId !== track.id || !trackReady || state.error) {
           if (loadedTrackId === track.id && state.isLoading && !state.error) {
             pendingAutoPlay = true;
@@ -884,6 +919,9 @@ export const usePlayerStore = create<PlayerState>()(
       },
 
       pause() {
+        stateVersion += 1;
+        playbackRequested = finishArmed = pendingAttachAutoPlay = false;
+        stopPolling();
         const state = get();
         if (state.isLoading && loadedTrackId === state.tracks[state.currentIndex]?.id) {
           pendingAutoPlay = false;
@@ -937,6 +975,7 @@ export const usePlayerStore = create<PlayerState>()(
         const nextPosition = clampPosition(positionMs, state.durationMs);
         const currentTrack = state.tracks[state.currentIndex];
 
+        if (finishArmed) stateVersion += 1;
         if (adapter && trackReady && currentTrack && loadedTrackId === currentTrack.id) {
           adapter.seekTo(nextPosition);
           ignorePollUntil = Date.now() + 300;

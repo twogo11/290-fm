@@ -86,14 +86,6 @@ export function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function ambientHsl(hsl: HSL): HSL {
-  return {
-    h: hsl.h,
-    s: clamp(hsl.s * 1.24, 0, 0.86),
-    l: clamp(hsl.l < 0.3 ? 0.42 : hsl.l > 0.72 ? 0.62 : hsl.l, 0.38, 0.66),
-  };
-}
-
 function hslToHex(hsl: HSL): string {
   const { r, g, b } = hslToRgb(hsl);
   return rgbToHex(r, g, b);
@@ -104,112 +96,55 @@ function hslToHex(hsl: HSL): string {
  * canvas sample). Deterministic, dependency-free and safe to unit test.
  */
 export function extractPaletteFromPixels(data: Uint8ClampedArray | readonly number[]): ArtworkPalette {
-  const hue: number[] = [];
-  const sat: number[] = [];
-  const light: number[] = [];
-  const lum: number[] = [];
-  const pixels: Array<{ r: number; g: number; b: number; h: number; s: number; l: number; lum: number }> = [];
-
+  // Overlapping hue sectors keep close shades together, including across red.
+  const sectors = Array.from({ length: 24 }, () => ({
+    count: 0, weight: 0, hueDelta: 0, saturation: 0, light: 0,
+  }));
+  let count = 0;
+  let luminance = 0;
+  let saturation = 0;
   for (let i = 0; i + 3 < data.length; i += 4) {
     if (data[i + 3] < 128) continue;
-    const r = data[i];
-    const g = data[i + 1];
-    const b = data[i + 2];
-    const hsl = rgbToHsl(r, g, b);
-    const pixelLum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    pixels.push({ r, g, b, h: hsl.h, s: hsl.s, l: hsl.l, lum: pixelLum });
-    hue.push(hsl.h);
-    sat.push(hsl.s);
-    light.push(hsl.l);
-    lum.push(pixelLum);
-  }
-
-  if (pixels.length === 0) {
-    return { ...FALLBACK_PALETTE, updatedAt: Date.now() };
-  }
-
-  const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-  const avgLum = average(lum);
-  const avgSat = average(sat);
-
-  let usable = pixels.filter((pixel) => pixel.lum > 0.045 && pixel.lum < 0.965);
-  if (usable.length < Math.max(12, pixels.length * 0.08)) usable = pixels;
-
-  const K = 5;
-  const sorted = [...usable].sort((a, b) => a.h - b.h || a.l - b.l);
-  const centroids: Array<{ r: number; g: number; b: number }> = [];
-  for (let k = 0; k < K; k += 1) {
-    const pick = sorted[Math.min(sorted.length - 1, Math.floor(((k + 0.5) / K) * sorted.length))];
-    centroids.push({ r: pick.r, g: pick.g, b: pick.b });
-  }
-
-  const counts = new Array<number>(K).fill(0);
-  for (let iteration = 0; iteration < 10; iteration += 1) {
-    const sums = Array.from({ length: K }, () => ({ r: 0, g: 0, b: 0, count: 0 }));
-    for (const pixel of usable) {
-      let best = 0;
-      let bestDistance = Number.POSITIVE_INFINITY;
-      for (let k = 0; k < K; k += 1) {
-        const dr = pixel.r - centroids[k].r;
-        const dg = pixel.g - centroids[k].g;
-        const db = pixel.b - centroids[k].b;
-        const distance = dr * dr * 0.299 + dg * dg * 0.587 + db * db * 0.114;
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = k;
-        }
-      }
-      sums[best].r += pixel.r;
-      sums[best].g += pixel.g;
-      sums[best].b += pixel.b;
-      sums[best].count += 1;
-    }
-    for (let k = 0; k < K; k += 1) {
-      counts[k] = sums[k].count;
-      if (sums[k].count > 0) {
-        centroids[k] = {
-          r: sums[k].r / sums[k].count,
-          g: sums[k].g / sums[k].count,
-          b: sums[k].b / sums[k].count,
-        };
-      }
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    const { h, s, l } = rgbToHsl(r, g, b);
+    count++;
+    luminance += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    saturation += s;
+    const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+    if (chroma < .055 || l < .07 || l > .93) continue;
+    for (const center of [Math.floor(h / 15), Math.floor(h / 15) + 1]) {
+      const sector = sectors[center % sectors.length];
+      const delta = h - center * 15;
+      const proximity = 1 - Math.abs(delta) / 15;
+      if (proximity < .1) continue;
+      const weight = proximity * chroma * (.35 + .65 * s) * (1 - Math.abs(l - .5));
+      sector.count++;
+      sector.weight += weight;
+      sector.hueDelta += delta * weight;
+      sector.saturation += s * weight;
+      sector.light += l * weight;
     }
   }
-
-  const ordered = centroids
-    .map((centroid, index) => ({ ...centroid, count: counts[index] }))
-    .sort((a, b) => b.count - a.count);
-
-  const colors: string[] = [];
-  const chosen: HSL[] = [];
-  for (const centroid of ordered) {
-    if (colors.length >= 5) break;
-    const hsl = ambientHsl(
-      rgbToHsl(Math.round(centroid.r), Math.round(centroid.g), Math.round(centroid.b)),
-    );
-    const isDuplicate = chosen.some(
-      (existing) =>
-        Math.abs(existing.h - hsl.h) < 8 &&
-        Math.abs(existing.s - hsl.s) < 0.08 &&
-        Math.abs(existing.l - hsl.l) < 0.05,
-    );
-    if (isDuplicate) continue;
-    chosen.push(hsl);
-    colors.push(hslToHex(hsl));
-  }
-
-  let variant = 0;
-  while (colors.length < 5) {
-    const base = chosen.length > 0 ? chosen[variant % chosen.length] : { h: 350, s: 0.45, l: 0.46 };
-    const shifted: HSL = {
-      h: base.h,
-      s: base.s,
-      l: clamp(base.l + (variant % 2 === 0 ? 0.07 : -0.05), 0.34, 0.68),
+  if (!count) return { ...FALLBACK_PALETTE, updatedAt: Date.now() };
+  const avgLum = luminance / count;
+  const avgSat = saturation / count;
+  let best = 0;
+  let tone = { h: 0, s: 0, l: clamp(avgLum, .38, .56) };
+  sectors.forEach((sector, index) => {
+    if (sector.count < Math.max(1, Math.ceil(count * .025))) return;
+    // Sublinear coverage lets vivid accents compete with broad, dull backgrounds.
+    const score = sector.weight / Math.pow(sector.count, .62);
+    if (score <= best) return;
+    best = score;
+    tone = {
+      h: index * 15 + sector.hueDelta / sector.weight,
+      s: Math.min(.76, sector.saturation / sector.weight * 1.08),
+      l: clamp(sector.light / sector.weight, .38, .58),
     };
-    chosen.push(shifted);
-    colors.push(hslToHex(shifted));
-    variant += 1;
-  }
+  });
+  const colors = [0, .065, -.065, -.035, .035].map((shift) =>
+    hslToHex({ ...tone, l: tone.l + shift }),
+  );
 
   return {
     colors,
@@ -242,7 +177,7 @@ export const usePaletteStore = create<PaletteState>()(
       },
     }),
     {
-      name: "290fm-palettes-v2",
+      name: "290fm-palettes-v3",
       storage: createJSONStorage(() => localStorage),
       skipHydration: true,
       partialize: (state) => ({ palettes: state.palettes }),

@@ -19,6 +19,7 @@ import { usePlayerStore } from "@/lib/player/store";
 import { modes, useDialog, usePersonal } from "@/lib/personal";
 import { FluidBackground } from "./fluid-background";
 import { ImmersiveLyrics } from "./immersive-lyrics";
+import { KineticView } from "./kinetic-view";
 import { SeekBar } from "./seek-bar";
 import { TrackArtwork } from "./track-artwork";
 import { TransportControls } from "./transport-controls";
@@ -78,7 +79,7 @@ function Effects() {
           aria-pressed={option === mode}
           onClick={() => configure({ mode: option })}
         >
-          {option}
+          {option === "KINETIC" ? "Kinetic" : option}
           {option === mode && <Check />}
         </button>
       ))}
@@ -127,6 +128,7 @@ export function ImmersiveView({
   const deck = useRef<HTMLElement>(null);
   const previous = useRef<DOMRect | null>(null);
   const reduced = usePersonal((s) => s.reduced);
+  const kinetic = usePersonal((s) => s.mode === "KINETIC");
   const side = Boolean(lyrics.status === "ready" && lyrics.document);
   // Only measure when the layout switches or the viewport changes.
   useLayoutEffect(() => {
@@ -160,7 +162,7 @@ export function ImmersiveView({
       animation?.cancel();
       window.removeEventListener("resize", resize);
     };
-  }, [open, side, reduced]);
+  }, [open, side, reduced, kinetic]);
   const popup = useRef<HTMLDivElement>(null);
   const dialog = useDialog((s) => s.action);
   const visible = panel && open && !queueOpen && !dialog;
@@ -213,8 +215,53 @@ export function ImmersiveView({
     setPanel(null);
     onClose();
   };
-  const ready = lyrics.status === "ready" && lyrics.document;
+  const ready = lyrics.document;
   const Full = fullscreen ? Minimize : Maximize;
+  const actions = track && (
+    <div className="deck-actions" ref={popup}>
+      <button
+        aria-label="More actions"
+        aria-expanded={panel === "more"}
+        onClick={() => setPanel(panel === "more" ? null : "more")}
+      >
+        <Ellipsis />
+      </button>
+      <TransportControls variant="immersive" />
+      <button
+        aria-label="Visualizer"
+        title="Visualizer"
+        aria-expanded={panel === "effects"}
+        onClick={() => setPanel(panel === "effects" ? null : "effects")}
+      >
+        <Sparkles size={19} />
+      </button>
+      {visible && (
+        <div
+          data-popover={panel}
+          className="popover"
+          onBlur={(e) => {
+            if (e.relatedTarget && !popup.current?.contains(e.relatedTarget))
+              setPanel(null);
+          }}
+        >
+          {panel === "more" ? (
+            <>
+              <Extras
+                onDone={() => setPanel(null)}
+                track={track}
+                onQueue={() => {
+                  setPanel(null);
+                  onOpenQueue();
+                }}
+              />
+            </>
+          ) : (
+            <Effects />
+          )}
+        </div>
+      )}
+    </div>
+  );
   return (
     <section
       ref={root}
@@ -223,17 +270,61 @@ export function ImmersiveView({
       aria-hidden={!open}
       className="immersive-view fixed inset-0 z-50 overflow-hidden text-white"
     >
-      <FluidBackground track={track} active={open} />
+      {!kinetic && <FluidBackground track={track} active={open} />}
       {track && (
         <>
-          <button
-            className="corner chrome"
-            onClick={close}
-            aria-label="Back to library"
-            title="Back to library"
-          >
-            <ChevronDown />
-          </button>
+          {kinetic ? (
+            <KineticView
+                track={track}
+              lyrics={ready}
+              loading={lyrics.status === "loading"}
+              open={open && !queueOpen}
+              reduced={reduced}
+              onClose={close}
+              controls={actions}
+            />
+          ) : (
+            <>
+              <button
+                className="corner chrome"
+                onClick={close}
+                aria-label="Back to library"
+                title="Back to library"
+              >
+                <ChevronDown />
+              </button>
+              <main className="stage" data-side={side}>
+                <section aria-label="Now playing" className="deck" ref={deck}>
+                  <div key={track.artworkUrl ?? track.id} className="immersive-art">
+                    <TrackArtwork
+                      src={track.artworkUrl}
+                      alt={track.title + " artwork"}
+                      loading="eager"
+                      className="h-full w-full"
+                    />
+                  </div>
+                  <div className="identity">
+                    <h1 title={track.title}>{track.title}</h1>
+                    <p>{track.artist}</p>
+                  </div>
+                  <div className="chrome">
+                    <SeekBar className="deck-seek" />
+                    {actions}
+                    <Volume />
+                  </div>
+                </section>
+                {ready && (
+                  <ImmersiveLyrics
+                    key={track.id}
+                    document={ready}
+                    active={open}
+                    trackKey={track.soundcloudUrl}
+                    title={track.title}
+                  />
+                )}
+              </main>
+            </>
+          )}
           <button
             className="corner maximize chrome"
             onClick={onFullscreen}
@@ -242,76 +333,6 @@ export function ImmersiveView({
           >
             <Full size={19} />
           </button>
-          <main className="stage" data-side={side}>
-            <section aria-label="Now playing" className="deck" ref={deck}>
-              <div key={track.artworkUrl ?? track.id} className="immersive-art">
-                <TrackArtwork
-                  src={track.artworkUrl}
-                  alt={track.title + " artwork"}
-                  loading="eager"
-                  className="h-full w-full"
-                />
-              </div>
-              <div className="identity">
-                <h1 title={track.title}>{track.title}</h1>
-                <p>{track.artist}</p>
-              </div>
-              <div className="chrome">
-                <SeekBar className="deck-seek" />
-                <div className="deck-actions" ref={popup}>
-                  <button
-                    aria-label="More actions"
-                    aria-expanded={panel === "more"}
-                    onClick={() => setPanel(panel === "more" ? null : "more")}
-                  >
-                    <Ellipsis />
-                  </button>
-                  <TransportControls variant="immersive" />
-                  <button
-                    aria-label="Visualizer"
-                    title="Visualizer"
-                    aria-expanded={panel === "effects"}
-                    onClick={() => setPanel(panel === "effects" ? null : "effects")}
-                  >
-                    <Sparkles size={19} />
-                  </button>
-                  {visible && (
-                    <div
-                      data-popover={panel}
-                      className="popover"
-                      onBlur={(e) => {
-                        if (e.relatedTarget && !popup.current?.contains(e.relatedTarget))
-                          setPanel(null);
-                      }}
-                    >
-                      {panel === "more" ? (
-                        <Extras
-                          onDone={() => setPanel(null)}
-                          track={track}
-                          onQueue={() => {
-                            setPanel(null);
-                            onOpenQueue();
-                          }}
-                        />
-                      ) : (
-                        <Effects />
-                      )}
-                    </div>
-                  )}
-                </div>
-                <Volume />
-              </div>
-            </section>
-            {ready && (
-              <ImmersiveLyrics
-                key={track.id}
-                document={ready}
-                active={open}
-                trackKey={track.soundcloudUrl}
-                title={track.title}
-              />
-            )}
-          </main>
           <a
             className="credit"
             href={track.soundcloudUrl}

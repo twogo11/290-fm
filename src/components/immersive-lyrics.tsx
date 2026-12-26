@@ -68,22 +68,24 @@ function SyncedLyrics({
       snap = true;
       schedule();
     };
-    // Commit native scroll once, then animate the inverse offset back to zero.
-    // Only an explicit interruption needs to read an in-flight transform.
-    function interrupt() {
-      if (animation?.playState === "running") {
-        const y = new DOMMatrixReadOnly(getComputedStyle(column).transform).m42;
-        viewport!.scrollTop -= y;
-      }
+    // Keep the native scroll target and its inverse transform in the same coordinate space.
+    function visualPosition() {
+      const offset = animation
+        ? new DOMMatrixReadOnly(getComputedStyle(column).transform).m42
+        : 0;
+      return viewport!.scrollTop - offset;
+    }
+    function cancelAnimation() {
       animation?.cancel();
       animation = undefined;
     }
     function center(instant: boolean) {
-      interrupt();
-      const from = viewport!.scrollTop;
-      const target = Math.round(centers[Math.max(0, index)] ?? 0);
-      viewport!.scrollTop = target;
-      if (!instant && !reduced && !motion.matches && Math.abs(target - from) > 1) {
+      const from = visualPosition();
+      cancelAnimation();
+      viewport!.scrollTop = Math.round(centers[Math.max(0, index)] ?? 0);
+      // The browser clamps the target near the end of the scroll range.
+      const target = viewport!.scrollTop;
+      if (!instant && !reduced && !motion.matches && Math.abs(target - from) > 0.5) {
         animation = column.animate(
           [
             { transform: "translate3d(0," + (target - from) + "px,0)" },
@@ -96,7 +98,9 @@ function SyncedLyrics({
     controls.current = {
       stop() {
         if (!following) return;
-        interrupt();
+        const position = visualPosition();
+        cancelAnimation();
+        viewport!.scrollTop = position;
         following = false;
         setIsFollowing(false);
       },

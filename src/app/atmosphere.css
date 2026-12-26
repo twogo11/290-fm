@@ -2,8 +2,7 @@
 .mesh,
 .veil,
 .edge,
-.rim,
-.pulse {
+.rim {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -77,8 +76,7 @@
   color: color-mix(in srgb, var(--edge) 68%, white);
   transition: opacity 0.4s;
 }
-.rim,
-.pulse {
+.rim {
   border: 1px solid currentColor;
   box-shadow:
     inset 0 0 10px currentColor,
@@ -121,23 +119,6 @@
   }
   to {
     offset-distance: 103%;
-  }
-}
-.edge svg {
-  position: absolute;
-  opacity: 0;
-  animation: glint var(--breath) ease-in-out infinite;
-}
-@keyframes glint {
-  0%,
-  34%,
-  100% {
-    opacity: 0;
-    transform: scale(0.45);
-  }
-  59% {
-    opacity: 0.86;
-    transform: scale(1);
   }
 }
 .edge[data-running="false"] *,

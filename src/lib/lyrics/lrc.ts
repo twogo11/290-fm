@@ -68,6 +68,11 @@ function parseInlineWords(
     const chunkStart = (match.index ?? 0) + match[0].length;
     const chunkEnd = index + 1 < matches.length ? (matches[index + 1].index ?? text.length) : text.length;
     const chunk = text.slice(chunkStart, chunkEnd);
+    if (!chunk.trim() && index === matches.length - 1 && words.length) {
+      const last = words[words.length - 1];
+      if (startMs > last.startMs) last.endMs = startMs;
+      continue;
+    }
     if (chunk.length === 0) continue;
     words.push({ text: chunk, startMs, endMs: null });
   }
@@ -141,7 +146,7 @@ export function parseLrc(source: string): ParsedLrc {
       const delta = startMs - timestamps[0];
       const shiftedWords =
         words && delta !== 0
-          ? words.map((word) => ({ ...word, startMs: word.startMs + delta }))
+          ? words.map((word) => ({ ...word, startMs: word.startMs + delta, endMs: word.endMs === null ? null : word.endMs + delta }))
           : words;
       orderedLines.push({
         startMs,
@@ -176,7 +181,7 @@ export function parseLrc(source: string): ParsedLrc {
     for (let index = 0; index < line.words.length; index += 1) {
       const word = line.words[index];
       const nextWord = line.words[index + 1];
-      word.endMs = nextWord ? nextWord.startMs : line.endMs;
+      word.endMs = nextWord ? nextWord.startMs : (word.endMs ?? line.endMs);
       if (word.endMs !== null && word.endMs < word.startMs) {
         word.endMs = word.startMs;
       }
@@ -283,4 +288,26 @@ export function getWordProgress(
   if (timelineMs <= word.startMs) return 0;
   if (endMs === null || endMs <= word.startMs) return 1;
   return Math.min(1, Math.max(0, (timelineMs - word.startMs) / (endMs - word.startMs)));
+}
+
+// All values are on the raw LRC timeline, including the supplied track end.
+export function lyricsOutroMs(lines: readonly LrcLine[], trackEndMs: number): number {
+  let index = lines.length - 1;
+  while (index >= 0 && !lines[index].text.trim()) index--;
+  if (index < 0) return 0;
+  const last = lines[index];
+  const word = last.words?.at(-1);
+  const explicit = word?.endMs ?? last.endMs;
+  if (explicit != null && explicit > last.startMs) return explicit;
+
+  const intervals: number[] = [];
+  for (let i = index; i > 0 && intervals.length < 5; i--) {
+    const gap = lines[i].startMs - lines[i - 1].startMs;
+    if (gap > 0 && gap <= 12000 && lines[i - 1].text.trim()) intervals.push(gap);
+  }
+  intervals.sort((a, b) => a - b);
+  const typical = intervals[Math.floor(intervals.length / 2)] ?? 4500;
+  const end = Math.max(last.startMs + Math.max(3500, typical * 1.2), (word?.startMs ?? 0) + 1200);
+  // Avoid a brief cover flash just before the queue advances.
+  return trackEndMs > last.startMs && trackEndMs - end < 1000 ? trackEndMs : end;
 }

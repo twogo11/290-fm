@@ -6,7 +6,7 @@ import { dailyPicks, ListenCounter, type History } from "./listening";
 import { usePlayerStore } from "./player/store";
 
 export type Playlist = { id: string; name: string; ids: string[] };
-export const modes = ["Off", "Ambient", "Beat Glow", "Stars & Beat Glow"] as const;
+export const modes = ["Ambient", "KINETIC"] as const;
 type Preferences = { mode: (typeof modes)[number]; intensity: number; reduced: boolean };
 type Personal = Preferences & {
   history: History;
@@ -25,7 +25,7 @@ export const usePersonal = create<Personal>()(
       lists: [],
       day: "",
       daily: [],
-      mode: "Stars & Beat Glow",
+      mode: "Ambient",
       intensity: 55,
       reduced: false,
       save: (list) =>
@@ -37,7 +37,14 @@ export const usePersonal = create<Personal>()(
       remove: (id) => set((s) => ({ lists: s.lists.filter((l) => l.id !== id) })),
       configure: (prefs) => set(prefs),
     }),
-    { name: "290fm-personal-v1", skipHydration: true },
+    {
+      name: "290fm-personal-v1",
+      skipHydration: true,
+      merge(saved, current) {
+        const prefs = saved as Partial<Personal> | undefined;
+        return { ...current, ...prefs, mode: prefs?.mode === "KINETIC" ? "KINETIC" : "Ambient" };
+      },
+    },
   ),
 );
 
