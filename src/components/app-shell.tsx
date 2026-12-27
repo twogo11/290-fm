@@ -15,6 +15,7 @@ import { ImmersiveView } from "@/components/immersive-view";
 import { LibraryWorkspace } from "@/components/library-workspace";
 import { PlayerBar } from "@/components/player-bar";
 import { QueuePanel } from "@/components/queue-panel";
+import { InstagramBrowserModal } from "@/components/instagram-browser-modal";
 
 // Official SoundCloud Widget API iframe. It stays mounted here for the entire
 // lifetime of the app so playback, queue and position survive screen changes.
@@ -231,6 +232,7 @@ export function AppShell() {
       <QueuePanel open={queueOpen} onClose={closeQueue} onQueueEmptied={closeImmersive} />
 
       <PlaylistDialog />
+      <InstagramBrowserModal />
       {notice && (
         <div
           role="status"
