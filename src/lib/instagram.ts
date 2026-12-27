@@ -20,13 +20,28 @@ export function detectInstagramInAppBrowser(userAgent: string | undefined | null
   return { isInstagram: true, platform: null };
 }
 
-/** Steps shown when Instagram blocks launching an external browser directly. */
-export function externalBrowserInstructions(platform: InAppPlatform | null): string {
-  if (platform === "ios") {
-    return "Tap the ••• menu in the top-right corner of Instagram, then choose “Open in Safari”.";
-  }
-  if (platform === "android") {
-    return "Tap the ⋮ menu in the top-right corner of Instagram, then choose “Open in Chrome” or your browser.";
-  }
-  return "Use Instagram’s top-right menu to open this page in Safari, Chrome, or another browser.";
+/**
+ * Build a Chrome-specific Android Intent URL that preserves the page's path,
+ * query string, and hash. Chrome parses Intent URIs by splitting on the last
+ * "#", so the original hash can live before the "#Intent;" marker.
+ */
+export function buildChromeIntentUrl(href: string): string {
+  const url = new URL(href);
+  const scheme = url.protocol.replace(/:$/, "");
+  const data = `${url.host}${url.pathname}${url.search}${url.hash}`;
+  return `intent://${data}#Intent;scheme=${scheme};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url.href)};end`;
 }
+
+/** Browser-agnostic, user-facing copy shared by the Instagram browser modal. */
+export const INSTAGRAM_BROWSER_COPY = {
+  title: "Open in your browser",
+  description: "Enjoy uninterrupted music and synced lyrics. For the best 290 FM experience.",
+  openInBrowser: "Open in Browser",
+  copyLink: "Copy Link",
+  linkCopied: "Link copied",
+  continueHere: "Continue here",
+  steps: [
+    "Tap the three-dot menu.",
+    "Select the option to open in your browser.",
+  ],
+} as const;

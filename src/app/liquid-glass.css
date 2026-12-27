@@ -4,17 +4,33 @@
   position: fixed;
   inset: 0;
   z-index: 120;
-  display: grid;
-  place-items: center;
-  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(4, 4, 7, 0.48);
   animation: ig-glass-fade 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ig-glass-card {
   position: relative;
+  flex: 0 0 auto;
   width: min(368px, 100%);
+  max-height: calc(
+    100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+  );
+  margin: auto;
   padding: 28px 22px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   border-radius: 32px;
   text-align: center;
   color: #fff;
@@ -41,10 +57,14 @@
   animation: ig-glass-enter 520ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
 }
 
+.ig-glass-card::-webkit-scrollbar {
+  display: none;
+}
+
+.ig-glass-back,
 .ig-glass-close {
   position: absolute;
   top: 14px;
-  right: 14px;
   width: 28px;
   height: 28px;
   display: inline-flex;
@@ -55,10 +75,32 @@
   background: rgba(255, 255, 255, 0.12);
   color: rgba(255, 255, 255, 0.78);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  transition: background-color 150ms ease, color 150ms ease;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    opacity 240ms ease,
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
   outline: none;
 }
 
+.ig-glass-back {
+  left: 14px;
+  opacity: 0;
+  transform: scale(0.88);
+  pointer-events: none;
+}
+
+.ig-glass-card[data-view="instructions"] .ig-glass-back {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+.ig-glass-close {
+  right: 14px;
+}
+
+.ig-glass-back:hover,
 .ig-glass-close:hover {
   background: rgba(255, 255, 255, 0.2);
   color: #fff;
@@ -88,6 +130,34 @@
   line-height: 1.25;
 }
 
+.ig-glass-viewport {
+  display: grid;
+}
+
+.ig-glass-view {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(8px) scale(0.988);
+  pointer-events: none;
+  transition:
+    grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease,
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ig-glass-view[data-active="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.ig-glass-view-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .ig-glass-description {
   margin: 8px 4px 0;
   font-size: 13.5px;
@@ -98,36 +168,52 @@
   text-wrap: balance;
 }
 
-.ig-glass-instructions {
-  margin-top: 16px;
-  padding: 12px 14px;
+.ig-glass-steps {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.ig-glass-step {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 12px 8px 8px;
   border-radius: 16px;
   text-align: left;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: rgba(255, 255, 255, 0.82);
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
-.ig-glass-instructions p {
-  margin: 0;
+.ig-glass-step-art {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+  color: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
 }
 
-.ig-glass-instructions-label {
-  font-weight: 600;
-  color: #fff;
-  margin-bottom: 4px !important;
+.ig-glass-step-art svg {
+  width: 26px;
+  height: 26px;
+  display: block;
 }
 
-.ig-glass-instructions p + p {
-  margin-top: 6px;
-}
-
-.ig-glass-instructions-hint {
-  color: rgba(255, 255, 255, 0.62);
-  font-size: 12px;
+.ig-glass-step-text {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.38;
+  letter-spacing: -0.005em;
+  color: rgba(255, 255, 255, 0.86);
 }
 
 .ig-glass-actions {
@@ -136,8 +222,16 @@
   margin-top: 22px;
 }
 
+.ig-glass-steps + .ig-glass-actions {
+  margin-top: 16px;
+}
+
 .ig-glass-primary,
 .ig-glass-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   width: 100%;
   min-height: 46px;
   padding: 0 18px;
@@ -183,19 +277,12 @@
   transform: scale(0.985);
 }
 
+.ig-glass-back:focus-visible,
 .ig-glass-close:focus-visible,
 .ig-glass-primary:focus-visible,
 .ig-glass-secondary:focus-visible,
 .ig-glass-dismiss:focus-visible {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.62);
-}
-
-.ig-glass-copy-status {
-  display: block;
-  min-height: 16px;
-  margin-top: 4px;
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.7);
 }
 
 .ig-glass-dismiss {
@@ -238,5 +325,35 @@
   100% {
     opacity: 1;
     transform: scale(1) translateY(0);
+  }
+}
+
+@media (max-width: 360px) {
+  .ig-glass-card {
+    padding: 26px 18px 14px;
+  }
+}
+
+@media (max-height: 560px) {
+  .ig-glass-card {
+    padding: 22px 18px 12px;
+  }
+
+  .ig-glass-icon {
+    margin-bottom: 10px;
+  }
+
+  .ig-glass-actions {
+    margin-top: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ig-glass-overlay,
+  .ig-glass-card,
+  .ig-glass-view,
+  .ig-glass-back {
+    animation: none;
+    transition: none;
   }
 }
