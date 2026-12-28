@@ -12,6 +12,8 @@ export interface Album {
   releaseDate?: string;
   artworkUrl?: string | null;
   animatedArtworkUrl?: string | null;
+  /** Square, overhead record texture. Omit for the standard black pressing. */
+  vinylArtworkUrl?: string | null;
   tracks: readonly AlbumTrackReference[];
 }
 

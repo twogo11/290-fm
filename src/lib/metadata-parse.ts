@@ -25,6 +25,7 @@ export interface DisplayTrack {
   artist: string;
   artworkUrl: string | null;
   animatedArtworkUrl: string | null;
+  vinylArtworkUrl?: string | null;
   durationMs: number;
   album: string | null;
   soundcloudId: string | null;

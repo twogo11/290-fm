@@ -21,8 +21,10 @@ function repeatLabel(repeat: RepeatMode): string {
 
 export function TransportControls({
   variant = "bar",
+  showModes = variant === "bar",
 }: {
   variant?: "bar" | "immersive";
+  showModes?: boolean;
 }) {
   const currentTrackId = usePlayerStore((state) =>
     state.currentIndex >= 0 ? (state.tracks[state.currentIndex]?.id ?? null) : null,
@@ -54,7 +56,7 @@ export function TransportControls({
     <div className={immersive ? "flex items-center gap-4" : "flex items-center gap-3"}>
       <button
         type="button"
-        hidden={immersive}
+        hidden={!showModes}
         onClick={toggleShuffle}
         title={shuffle ? "Shuffle on" : "Shuffle off"}
         aria-label={shuffle ? "Shuffle on" : "Shuffle off"}
@@ -114,7 +116,7 @@ export function TransportControls({
 
       <button
         type="button"
-        hidden={immersive}
+        hidden={!showModes}
         onClick={cycleRepeat}
         title={repeatLabel(repeat)}
         aria-label={repeatLabel(repeat)}

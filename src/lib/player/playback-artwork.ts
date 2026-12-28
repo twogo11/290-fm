@@ -30,6 +30,7 @@ export function resolvePlaybackTrackWithAlbum<T extends PlaybackTrackLike>(
     artist: album.artist || track.artist,
     artworkUrl: album.artworkUrl ?? track.artworkUrl,
     animatedArtworkUrl: album.animatedArtworkUrl?.trim() || track.animatedArtworkUrl,
+    vinylArtworkUrl: album.vinylArtworkUrl?.trim() || null,
     album: album.title || track.album,
   };
 }

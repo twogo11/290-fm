@@ -48,7 +48,7 @@ test("Album 9 shares artwork only inside its own playback context", () => {
     const display = resolvePlaybackTrackWithAlbum(track, context, album);
     assert.equal(display.title, title);
     assert.equal(display.artworkUrl, "https://res.cloudinary.com/do7jyitxi/image/upload/v1798427536/ab67616d0000b273eb58ab2359c3c87acba41c40_dhmfkm.jpg");
-    assert.equal(display.animatedArtworkUrl, "https://res.cloudinary.com/do7jyitxi/video/upload/v1798428602/290-9-12s_bquabk.mp4");
+    assert.equal(display.animatedArtworkUrl, "https://res.cloudinary.com/do7jyitxi/video/upload/v1798462612/290-9-YASHA-Slow_nwzkrx.mp4");
     assert.equal(resolvePlaybackTrackWithAlbum(track, { type: "catalog" }, album), track);
     assert.equal(resolvePlaybackTrackWithAlbum(track, { type: "album", albumId: zero.id }, zero), track);
     assert.deepEqual(track, { ...original, id: trackId });

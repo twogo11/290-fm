@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Check,
@@ -24,6 +25,8 @@ import { SeekBar } from "./seek-bar";
 import { TrackArtwork } from "./track-artwork";
 import { TransportControls } from "./transport-controls";
 import { Volume } from "./volume";
+
+const VinylView = dynamic(() => import("./vinyl-view"));
 
 function Extras({
   track,
@@ -83,7 +86,7 @@ function Effects() {
           {option === mode && <Check />}
         </button>
       ))}
-      <label>
+      <label hidden={mode === "Vinyl"}>
         Intensity{" "}
         <input
           type="range"
@@ -128,7 +131,9 @@ export function ImmersiveView({
   const deck = useRef<HTMLElement>(null);
   const previous = useRef<DOMRect | null>(null);
   const reduced = usePersonal((s) => s.reduced);
-  const kinetic = usePersonal((s) => s.mode === "KINETIC");
+  const mode = usePersonal((s) => s.mode);
+  const kinetic = mode === "KINETIC";
+  const vinyl = mode === "Vinyl";
   const playing = usePlayerStore((s) => s.isPlaying);
   const side = Boolean(lyrics.status === "ready" && lyrics.document);
   // Only measure when the layout switches or the viewport changes.
@@ -163,7 +168,7 @@ export function ImmersiveView({
       animation?.cancel();
       window.removeEventListener("resize", resize);
     };
-  }, [open, side, reduced, kinetic]);
+  }, [open, side, reduced, mode]);
   const popup = useRef<HTMLDivElement>(null);
   const dialog = useDialog((s) => s.action);
   const visible = panel && open && !queueOpen && !dialog;
@@ -175,7 +180,7 @@ export function ImmersiveView({
     function wake() {
       clearTimeout(timeout);
       el.removeAttribute("data-idle");
-      if (fullscreen && !panel && !queueOpen && !dialog && !dragging) {
+      if ((fullscreen || vinyl) && !panel && !queueOpen && !dialog && !dragging) {
         timeout = window.setTimeout(() => el.setAttribute("data-idle", ""), 3100);
       }
     }
@@ -211,12 +216,21 @@ export function ImmersiveView({
       window.removeEventListener("pointercancel", up);
       window.removeEventListener("keydown", key);
     };
-  }, [open, fullscreen, panel, queueOpen, dialog]);
+  }, [open, fullscreen, vinyl, panel, queueOpen, dialog]);
   const close = () => {
     setPanel(null);
     onClose();
   };
   const ready = lyrics.document;
+  const ambientLyrics = ready && track && (
+    <ImmersiveLyrics
+      key={track.id}
+      document={ready}
+      active={open}
+      trackKey={track.soundcloudUrl}
+      title={track.title}
+    />
+  );
   const Full = fullscreen ? Minimize : Maximize;
   const actions = track && (
     <div className="deck-actions" ref={popup}>
@@ -227,7 +241,7 @@ export function ImmersiveView({
       >
         <Ellipsis />
       </button>
-      <TransportControls variant="immersive" />
+      <TransportControls variant="immersive" showModes={vinyl} />
       <button
         aria-label="Visualizer"
         title="Visualizer"
@@ -255,6 +269,11 @@ export function ImmersiveView({
                   onOpenQueue();
                 }}
               />
+              {vinyl && (
+                <a href={track.soundcloudUrl} target="_blank" rel="noopener noreferrer">
+                  Powered by SoundCloud
+                </a>
+              )}
             </>
           ) : (
             <Effects />
@@ -269,14 +288,27 @@ export function ImmersiveView({
       aria-label="Immersive player"
       inert={!open || queueOpen}
       aria-hidden={!open}
+      data-vinyl={vinyl || undefined}
       className="immersive-view fixed inset-0 z-50 overflow-hidden text-white"
     >
-      {!kinetic && <FluidBackground track={track} active={open} />}
+      {!kinetic && !vinyl && <FluidBackground track={track} active={open} />}
       {track && (
         <>
-          {kinetic ? (
-            <KineticView
+          {vinyl ? (
+            open && (
+              <VinylView
                 track={track}
+                playing={playing}
+                reduced={reduced}
+                controls={actions}
+                onClose={close}
+              >
+                {ambientLyrics}
+              </VinylView>
+            )
+          ) : kinetic ? (
+            <KineticView
+              track={track}
               lyrics={ready}
               loading={lyrics.status === "loading"}
               open={open && !queueOpen}
@@ -320,15 +352,7 @@ export function ImmersiveView({
                     <Volume />
                   </div>
                 </section>
-                {ready && (
-                  <ImmersiveLyrics
-                    key={track.id}
-                    document={ready}
-                    active={open}
-                    trackKey={track.soundcloudUrl}
-                    title={track.title}
-                  />
-                )}
+                {ambientLyrics}
               </main>
             </>
           )}
@@ -340,14 +364,16 @@ export function ImmersiveView({
           >
             <Full size={19} />
           </button>
-          <a
-            className="credit"
-            href={track.soundcloudUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Powered by SoundCloud
-          </a>
+          {!vinyl && (
+            <a
+              className="credit"
+              href={track.soundcloudUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Powered by SoundCloud
+            </a>
+          )}
         </>
       )}
     </section>
