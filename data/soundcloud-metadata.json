@@ -1020,5 +1020,19 @@
     "durationMs": 221750,
     "artworkUrl": "https://i1.sndcdn.com/artworks-OzpsMCDVthTB7EV2-jNh61w-large.jpg",
     "soundcloudId": "2338175957"
+  },
+  "https://soundcloud.com/maggod/bad-b-feat-290": {
+    "title": "Bad B (feat. 290)",
+    "artist": "MagGod",
+    "durationMs": 164598,
+    "artworkUrl": "https://i1.sndcdn.com/artworks-ywJJ1LKA4QSo-0-large.png",
+    "soundcloudId": "1962745191"
+  },
+  "https://soundcloud.com/tengis-khangal/11-odoo-hardaa": {
+    "title": "Odoo Hardaa ft. 290",
+    "artist": "168",
+    "durationMs": 206811,
+    "artworkUrl": "https://i1.sndcdn.com/artworks-ea8MGc3f25Yrzc8M-JTls5w-large.jpg",
+    "soundcloudId": "972189994"
   }
 }

@@ -24,6 +24,7 @@ export interface DisplayTrack {
   title: string;
   artist: string;
   artworkUrl: string | null;
+  animatedArtworkUrl: string | null;
   durationMs: number;
   album: string | null;
   soundcloudId: string | null;
@@ -149,6 +150,10 @@ export function mergeTrackMetadata(
       : 0;
 
   const album = track.album?.trim() || resolved?.album?.trim() || null;
+  const animatedArtworkUrl =
+    typeof track.animatedArtworkUrl === "string" && track.animatedArtworkUrl.trim()
+      ? track.animatedArtworkUrl.trim()
+      : null;
 
   return {
     id: track.id,
@@ -157,6 +162,7 @@ export function mergeTrackMetadata(
     title,
     artist,
     artworkUrl,
+    animatedArtworkUrl,
     durationMs: overrideDuration || resolvedDuration,
     album,
     soundcloudId: resolved?.soundcloudId ?? null,

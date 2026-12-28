@@ -720,12 +720,14 @@
   {
     "id": "shadow-feat-290",
     "soundcloudUrl": "https://soundcloud.com/fruitybaachka/shadow-feat-290",
-    "lyricsUrl": null
+    "lyricsUrl": null,
+    "animatedArtworkUrl": "https://res.cloudinary.com/do7jyitxi/video/upload/v1798415706/terbum_artwork_square_1_nt6wyc.mp4"
   },
   {
     "id": "get-now-feat-290",
     "soundcloudUrl": "https://soundcloud.com/fruitybaachka/get-now-feat-290",
-    "lyricsUrl": null
+    "lyricsUrl": null,
+    "animatedArtworkUrl": "https://res.cloudinary.com/do7jyitxi/video/upload/v1798415706/terbum_artwork_square_1_nt6wyc.mp4"
   },
   {
     "id": "hodolguur",
@@ -739,5 +741,18 @@
     "soundcloudUrl": "https://soundcloud.com/tuvdu-tuvdu/290-intro",
     "lyricsUrl": "https://res.cloudinary.com/do7jyitxi/raw/upload/v1798311652/12_27_2026_2_53_37_AM_kvez2f.lrc",
     "title": "290 Intro"
+  },
+  {
+    "id": "bad-b-feat-290",
+    "soundcloudUrl": "https://soundcloud.com/maggod/bad-b-feat-290",
+    "lyricsUrl": "https://res.cloudinary.com/do7jyitxi/raw/upload/v1798415352/12_28_2026_7_48_08_AM_g2whwb.lrc",
+    "title": "BAD B (feat. 290)",
+    "animatedArtworkUrl": "https://res.cloudinary.com/do7jyitxi/video/upload/v1798418045/VID_20261228_083319_wmfmpv.mp4"
+  },
+  {
+    "id": "odoo-hardaa-feat-290",
+    "soundcloudUrl": "https://soundcloud.com/tengis-khangal/11-odoo-hardaa",
+    "lyricsUrl": "https://res.cloudinary.com/do7jyitxi/raw/upload/v1798419290/12_28_2026_8_54_37_AM_lenruv.lrc",
+    "title": "Odoo Hardaa (feat. 290)"
   }
 ]

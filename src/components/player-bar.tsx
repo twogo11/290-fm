@@ -4,6 +4,7 @@ import { Volume } from "./volume";
 import { AudioLines, Heart, ListMusic, Maximize2, Music2 } from "lucide-react";
 import { useCurrentTrackView } from "@/lib/player/use-current-track";
 import { usePlayerStore } from "@/lib/player/store";
+import { usePersonal } from "@/lib/personal";
 import { SeekBar } from "@/components/seek-bar";
 import { TrackArtwork } from "@/components/track-artwork";
 import { TransportControls } from "@/components/transport-controls";
@@ -20,6 +21,8 @@ export function PlayerBar({
   onOpenImmersive: () => void;
 }) {
   const track = useCurrentTrackView();
+  const playing = usePlayerStore((state) => state.isPlaying);
+  const reduced = usePersonal((state) => state.reduced);
   const queueCount = usePlayerStore((state) => state.tracks.length);
 
   const favorites = usePlayerStore((state) => state.favorites);
@@ -51,6 +54,9 @@ export function PlayerBar({
                 loading="eager"
                 className="h-full w-full"
                 iconClassName="h-5 w-5"
+                animatedSrc={track.animatedArtworkUrl}
+                animatedActive={!immersiveOpen && !reduced}
+                playing={playing}
               />
               <span
                 aria-hidden="true"

@@ -12,6 +12,7 @@ export interface CatalogTrack {
   title?: string;
   artist?: string;
   artworkUrl?: string | null;
+  animatedArtworkUrl?: string | null;
   album?: string;
   durationMs?: number;
   mood?: string;

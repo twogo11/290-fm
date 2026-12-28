@@ -28,6 +28,7 @@ export function useCurrentTrackView(): DisplayTrack | null {
       title: storedTrack.title,
       artist: storedTrack.artist,
       artworkUrl: storedTrack.artworkUrl,
+      animatedArtworkUrl: null,
       durationMs: storedTrack.durationMs,
       album: null,
       soundcloudId: null,

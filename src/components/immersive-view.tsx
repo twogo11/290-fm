@@ -129,6 +129,7 @@ export function ImmersiveView({
   const previous = useRef<DOMRect | null>(null);
   const reduced = usePersonal((s) => s.reduced);
   const kinetic = usePersonal((s) => s.mode === "KINETIC");
+  const playing = usePlayerStore((s) => s.isPlaying);
   const side = Boolean(lyrics.status === "ready" && lyrics.document);
   // Only measure when the layout switches or the viewport changes.
   useLayoutEffect(() => {
@@ -295,12 +296,18 @@ export function ImmersiveView({
               </button>
               <main className="stage" data-side={side}>
                 <section aria-label="Now playing" className="deck" ref={deck}>
-                  <div key={track.artworkUrl ?? track.id} className="immersive-art">
+                  <div
+                    key={track.animatedArtworkUrl ?? track.artworkUrl ?? track.id}
+                    className="immersive-art"
+                  >
                     <TrackArtwork
                       src={track.artworkUrl}
                       alt={track.title + " artwork"}
                       loading="eager"
                       className="h-full w-full"
+                      animatedSrc={track.animatedArtworkUrl}
+                      animatedActive={open && !kinetic && !reduced}
+                      playing={playing}
                     />
                   </div>
                   <div className="identity">
