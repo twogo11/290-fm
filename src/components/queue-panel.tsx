@@ -136,12 +136,9 @@ export function QueuePanel({
   }, [open]);
 
   const currentTrack = currentIndex >= 0 ? tracks[currentIndex] : undefined;
-  const upNext = tracks
-    .map((track, index) => ({ track, index }))
-    .filter((item) => item.index > currentIndex);
-  const earlier = tracks
-    .map((track, index) => ({ track, index }))
-    .filter((item) => item.index < currentIndex);
+  const rows = useMemo(() => tracks.map((track, index) => ({ track, index })), [tracks]);
+  const upNext = rows.slice(currentIndex + 1);
+  const earlier = rows.slice(0, Math.max(0, currentIndex));
 
   const handleRemove = (index: number) => {
     const willEmpty = tracks.length <= 1;
@@ -178,7 +175,7 @@ export function QueuePanel({
         aria-label="Close queue"
         onClick={onClose}
         className={`absolute inset-0 cursor-default bg-black/55 transition-opacity duration-300 ${
-          open ? "opacity-100" : "opacity-0"
+          open ? "opacity-100 starting:opacity-0" : "opacity-0"
         }`}
       />
 
@@ -188,7 +185,7 @@ export function QueuePanel({
         aria-label="Playback queue"
         inert={!open ? true : undefined}
         className={`queue-panel absolute right-0 top-0 flex h-full w-[min(390px,100vw)] flex-col border-l border-white/[0.085] bg-[#121215]/97 shadow-[-24px_0_64px_rgba(0,0,0,0.5)] backdrop-blur-2xl transition-transform duration-[360ms] ease-[cubic-bezier(0.22,0.61,0.36,1)] ${
-          open ? "translate-x-0" : "translate-x-full"
+          open ? "translate-x-0 starting:translate-x-full" : "translate-x-full"
         }`}
       >
         <header className="flex h-[62px] shrink-0 items-center justify-between border-b border-white/[0.07] px-5">

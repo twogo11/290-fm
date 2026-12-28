@@ -64,8 +64,11 @@ function Marquee({ phrases, running }: { phrases: string[]; running: boolean }) 
         animation.currentTime = reverse ? duration - phase : phase;
       });
     }
-    measureRows.current = measure;
-    const resize = new ResizeObserver(measure);
+    // The first resize delivery measures the mounted rows before paint.
+    const resize = new ResizeObserver(() => {
+      measure();
+      measureRows.current = measure;
+    });
     resize.observe(element);
     measures.forEach((measure) => resize.observe(measure));
 
@@ -128,8 +131,9 @@ function fitLyrics(group: HTMLDivElement) {
     group.style.fontSize = low + "px";
   }
   const top = (available - height()) / 2;
+  const nextTop = top + active.offsetHeight + gap;
   active.style.setProperty("--line-y", top + "px");
-  next?.style.setProperty("--line-y", top + active.offsetHeight + gap + "px");
+  next?.style.setProperty("--line-y", nextTop + "px");
 }
 
 function TrackHeader({ track, cover = false, hidden = false }: {
@@ -239,28 +243,36 @@ function SyncedCardLyrics({
         large.style.setProperty("--from-y", y + "px");
         large.style.setProperty("--from-scale", String(scale));
       }
-      cover.dataset.aligned = "true";
+      if (!cover.dataset.aligned) {
+        cover.dataset.aligned = "true";
+        // Commit the starting geometry before enabling reversible transitions.
+        void cover.offsetWidth;
+        cover.dataset.motion = "true";
+      }
     }
-    align();
-    // Commit the starting geometry before enabling reversible transitions.
-    void cover.offsetWidth;
-    cover.dataset.motion = "true";
     const observer = new ResizeObserver(align);
     observer.observe(cover);
     observer.observe(compact);
     observer.observe(cover.firstElementChild!);
     return () => observer.disconnect();
   }, [open, track.title, track.artist]);
+  const measured = useRef(false);
   useLayoutEffect(() => {
     if (!open) return;
     const element = group.current!;
-    const observer = new ResizeObserver(() => fitLyrics(element));
+    const observer = new ResizeObserver(() => {
+      fitLyrics(element);
+      measured.current = true;
+    });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      measured.current = false;
+      observer.disconnect();
+    };
   }, [open]);
 
   useLayoutEffect(() => {
-    if (open) fitLyrics(group.current!);
+    if (open && measured.current) fitLyrics(group.current!);
   }, [open, index, lines, track.title, track.artist]);
 
   const active = lines[index]?.text;

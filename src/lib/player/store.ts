@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import { playerStorage } from "@/lib/player/storage";
 import { CATALOG_BY_ID, CATALOG_IDS, isCatalogTrackId, type CatalogTrack } from "@/lib/catalog";
 import {
   CATALOG_PLAYBACK_CONTEXT,
@@ -103,14 +104,27 @@ let pendingAttachAutoPlay = false;
 let pendingResumeMs = 0;
 let loadTimeout: ReturnType<typeof setTimeout> | null = null;
 let playStartTimeout: ReturnType<typeof setTimeout> | null = null;
+let playRetry: ReturnType<typeof setTimeout> | undefined;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let lastAdvanceAt = 0;
 let lastPolledPosition = -1;
 let ignorePollUntil = 0;
-let lastSavedSecond = -1;
+let positionRequest: Promise<number> | null = null;
 let stateVersion = 0;
 const playHistory: number[] = [];
 const shufflePlayed = new Set<number>();
+
+async function readPosition(source: SoundCloudAdapter) {
+  const request = source.getPosition();
+  positionRequest = request;
+  try {
+    const result = await request;
+    if (!Number.isFinite(result) || result < 0) throw new Error("Invalid widget position");
+    return result;
+  } finally {
+    positionRequest = null;
+  }
+}
 
 function clampVolume(value: number): number {
   return Math.min(100, Math.max(0, Math.round(value)));
@@ -156,6 +170,7 @@ function clearLoadTimeout() {
 }
 
 function clearPlayStartTimeout() {
+  clearTimeout(playRetry);
   if (playStartTimeout) {
     clearTimeout(playStartTimeout);
     playStartTimeout = null;
@@ -166,7 +181,9 @@ function startPlayStartTimeout(token: number) {
   clearPlayStartTimeout();
   playStartTimeout = setTimeout(() => {
     const state = usePlayerStore.getState();
+    playStartTimeout = null;
     if (token !== loadToken || state.isPlaying) return;
+    stopPolling();
     trackReady = false;
     usePlayerStore.setState({
       isLoading: false,
@@ -198,15 +215,22 @@ function clearPendingPlayback() {
 
 function startPolling() {
   if (pollTimer) return;
-  pollTimer = setInterval(() => {
+  let busy = false;
+  pollTimer = setInterval(async () => {
+    if (busy || positionRequest || !usePlayerStore.getState().isPlaying) return;
     if (!adapter || loadToken === 0 || !trackReady) return;
     if (Date.now() < ignorePollUntil) return;
 
     const token = loadToken;
     const currentAdapter = adapter;
     const version = stateVersion;
-    void currentAdapter.getPosition().then((rawPosition) => {
-      if (token !== loadToken || adapter !== currentAdapter || version !== stateVersion) return;
+    const timeline = usePlayerStore.getState().timelineVersion;
+    const stale = () => token !== loadToken || adapter !== currentAdapter || version !== stateVersion ||
+      timeline !== usePlayerStore.getState().timelineVersion || !trackReady || !playbackRequested;
+    busy = true;
+    try {
+      const rawPosition = await readPosition(currentAdapter);
+      if (stale()) return;
       if (Date.now() < ignorePollUntil) return;
 
       const state = usePlayerStore.getState();
@@ -222,9 +246,9 @@ function startPolling() {
 
       // Recover a missed FINISH only at the endpoint, using the existing poll.
       if (!advanced && finishArmed && state.durationMs > 0 && position >= state.durationMs - 150) {
-        void currentAdapter.isPaused().then((paused) => {
-          if (paused && token === loadToken && version === stateVersion) handleFinish();
-        });
+        const paused = await currentAdapter.isPaused();
+        if (paused && !stale() && lastPolledPosition === position) handleFinish();
+        return;
       }
 
       const stalled =
@@ -236,14 +260,13 @@ function startPolling() {
       if (position !== state.positionMs) patch.positionMs = position;
       if (stalled !== state.isBuffering) patch.isBuffering = stalled;
 
-      const second = Math.floor(position / 1_000);
-      if (second !== lastSavedSecond) {
-        lastSavedSecond = second;
-        patch.lastPositionMs = position;
-      }
-
+      if (patch.positionMs !== undefined) patch.lastPositionMs = position;
       if (Object.keys(patch).length > 0) usePlayerStore.setState(patch);
-    });
+    } catch {
+      // Missing samples are not zero or evidence of a stall. Retry next tick.
+    } finally {
+      busy = false;
+    }
   }, POLL_INTERVAL_MS);
 }
 
@@ -257,6 +280,7 @@ function loadTrack(index: number, autoPlay: boolean, resumeMs = 0) {
     usePlayerStore.setState({
       currentIndex: index,
       positionMs: resumeMs,
+      lastPositionMs: resumeMs,
       durationMs: track.durationMs,
       timelineVersion: state.timelineVersion + 1,
       error: null,
@@ -274,7 +298,6 @@ function loadTrack(index: number, autoPlay: boolean, resumeMs = 0) {
   pendingResumeMs = resumeMs;
   lastPolledPosition = -1;
   lastAdvanceAt = Date.now();
-  lastSavedSecond = Math.floor(resumeMs / 1_000);
   ignorePollUntil = Date.now() + 500;
   clearLoadTimeout();
   clearPlayStartTimeout();
@@ -395,7 +418,6 @@ function handleReady(token: number) {
     trackReady = true;
     lastAdvanceAt = Date.now();
     lastPolledPosition = resumeMs;
-    lastSavedSecond = Math.floor(resumeMs / 1_000);
     ignorePollUntil = Date.now() + 300;
 
     usePlayerStore.setState((prev) => ({
@@ -424,6 +446,8 @@ function handleReady(token: number) {
       handlePlay();
       startPolling();
     }
+  }).catch(() => {
+    if (token === loadToken && !trackReady) handleError();
   });
 }
 
@@ -441,7 +465,7 @@ function handlePlay() {
   // widget is still paused (for example after seeking a restored track), so
   // confirm the real state with the official isPaused getter.
   void currentAdapter.isPaused().then((paused) => {
-    if (token !== loadToken || adapter !== currentAdapter || version !== stateVersion) {
+    if (token !== loadToken || adapter !== currentAdapter || version !== stateVersion || !trackReady) {
       return;
     }
 
@@ -457,7 +481,6 @@ function handlePlay() {
     const state = usePlayerStore.getState();
     lastAdvanceAt = Date.now();
     lastPolledPosition = state.positionMs;
-    lastSavedSecond = Math.floor(state.positionMs / 1_000);
     usePlayerStore.setState({
       isPlaying: true,
       isLoading: false,
@@ -465,6 +488,13 @@ function handlePlay() {
       error: null,
     });
     startPolling();
+  }).catch(() => {
+    if (version === stateVersion && token === loadToken && playbackRequested && playStartTimeout) {
+      clearTimeout(playRetry);
+      playRetry = setTimeout(() => {
+        if (version === stateVersion && playStartTimeout && trackReady) handlePlay();
+      }, POLL_INTERVAL_MS);
+    }
   });
 }
 
@@ -480,8 +510,17 @@ function handlePause() {
 
   const currentAdapter = adapter;
   const token = loadToken;
-  void currentAdapter.getPosition().then((rawPosition) => {
-    if (token !== loadToken || adapter !== currentAdapter || version !== stateVersion) return;
+  const snapshot = usePlayerStore.getState();
+  usePlayerStore.setState({ isPlaying: false, isBuffering: false, lastPositionMs: snapshot.positionMs });
+  if (!playbackRequested) return;
+  // An unsolicited PAUSE can be the widget's only end-of-track signal.
+  const stale = () => token !== loadToken || adapter !== currentAdapter || version !== stateVersion ||
+    snapshot.timelineVersion !== usePlayerStore.getState().timelineVersion;
+  void (async () => {
+    if (positionRequest) await positionRequest.catch(() => undefined);
+    if (stale() || positionRequest) return;
+    const rawPosition = await readPosition(currentAdapter).catch(() => snapshot.positionMs);
+    if (stale()) return;
     const { durationMs } = usePlayerStore.getState();
     const position = clampPosition(rawPosition, durationMs);
     if (finishArmed && durationMs > 0 && position >= durationMs - 150) {
@@ -489,23 +528,21 @@ function handlePause() {
       return;
     }
     lastPolledPosition = position;
-    lastSavedSecond = Math.floor(position / 1_000);
     usePlayerStore.setState({
       isPlaying: false,
       isBuffering: false,
       positionMs: position,
       lastPositionMs: position,
     });
-  });
+  })();
 }
 
 function handleSeek(payload: SoundCloudProgressEvent | undefined) {
   const state = usePlayerStore.getState();
-  if (!trackReady || typeof payload?.currentPosition !== "number") return;
+  if (!trackReady || typeof payload?.currentPosition !== "number" || !Number.isFinite(payload.currentPosition)) return;
   const position = clampPosition(payload.currentPosition, state.durationMs);
   lastAdvanceAt = Date.now();
   lastPolledPosition = position;
-  lastSavedSecond = Math.floor(position / 1_000);
   ignorePollUntil = Date.now() + 300;
   usePlayerStore.setState((prev) => ({
     positionMs: position,
@@ -516,7 +553,8 @@ function handleSeek(payload: SoundCloudProgressEvent | undefined) {
 
 function handlePlayProgress(payload: SoundCloudProgressEvent | undefined) {
   const state = usePlayerStore.getState();
-  if (!trackReady || typeof payload?.currentPosition !== "number") return;
+  if (!state.isPlaying || !playbackRequested || Date.now() < ignorePollUntil) return;
+  if (!trackReady || typeof payload?.currentPosition !== "number" || !Number.isFinite(payload.currentPosition)) return;
   const now = Date.now();
   const position = clampPosition(payload.currentPosition, state.durationMs);
   if (Math.abs(position - lastPolledPosition) >= 1) {
@@ -525,16 +563,12 @@ function handlePlayProgress(payload: SoundCloudProgressEvent | undefined) {
   }
 
   const patch: Partial<PlayerState> = {};
-  // Widget progress can arrive every frame. Keep UI/persistence at ~10 Hz.
+  // Widget progress can arrive every frame. Keep UI updates at ~10 Hz.
   // Polling, explicit seeks and pause still apply their authoritative samples.
   if (Math.abs(position - state.positionMs) >= 100) patch.positionMs = position;
   if (state.isPlaying && state.isBuffering) patch.isBuffering = false;
 
-  const second = Math.floor(position / 1_000);
-  if (second !== lastSavedSecond) {
-    lastSavedSecond = second;
-    patch.lastPositionMs = position;
-  }
+  if (patch.positionMs !== undefined) patch.lastPositionMs = position;
 
   if (Object.keys(patch).length > 0) usePlayerStore.setState(patch);
 }
@@ -605,7 +639,6 @@ function handleFinish() {
     adapter.seekTo(0);
     lastAdvanceAt = Date.now();
     lastPolledPosition = 0;
-    lastSavedSecond = 0;
     ignorePollUntil = Date.now() + 200;
     usePlayerStore.setState((prev) => ({
       positionMs: 0,
@@ -649,6 +682,12 @@ function bindEvents(nextAdapter: SoundCloudAdapter) {
     nextAdapter.on("error", handleError),
   ];
 }
+
+function playing(): boolean {
+  return usePlayerStore.getState().isPlaying;
+}
+const checkpoints = playerStorage<PersistedPlayerState>(playing);
+export const flushPlayer = checkpoints.flush;
 
 export const usePlayerStore = create<PlayerState>()(
   persist(
@@ -739,6 +778,7 @@ export const usePlayerStore = create<PlayerState>()(
         set({
           tracks,
           currentIndex: 0,
+          lastPositionMs: 0,
           shuffle: false,
           playbackContext: normalizePlaybackContext(playbackContext),
           error: null,
@@ -755,6 +795,7 @@ export const usePlayerStore = create<PlayerState>()(
         set({
           tracks,
           currentIndex: startIndex,
+          lastPositionMs: 0,
           shuffle: true,
           playbackContext: normalizePlaybackContext(playbackContext),
           error: null,
@@ -794,6 +835,7 @@ export const usePlayerStore = create<PlayerState>()(
         set({
           tracks,
           currentIndex: targetIndex,
+          lastPositionMs: 0,
           playbackContext: nextPlaybackContext,
           error: null,
         });
@@ -885,7 +927,7 @@ export const usePlayerStore = create<PlayerState>()(
         playHistory.length = 0;
         resetShuffleCycle(nextIndex);
         clearPendingPlayback();
-        set({ tracks: remaining, currentIndex: nextIndex, error: null });
+        set({ tracks: remaining, currentIndex: nextIndex, lastPositionMs: 0, error: null });
         loadTrack(nextIndex, continuePlaying, 0);
       },
 
@@ -931,6 +973,7 @@ export const usePlayerStore = create<PlayerState>()(
         const track = state.tracks[state.currentIndex];
         if (!track || !adapter) return;
 
+        stateVersion += 1;
         playbackRequested = true;
         if (loadedTrackId !== track.id || !trackReady || state.error) {
           if (loadedTrackId === track.id && state.isLoading && !state.error) {
@@ -954,7 +997,6 @@ export const usePlayerStore = create<PlayerState>()(
 
         lastAdvanceAt = Date.now();
         lastPolledPosition = get().positionMs;
-        lastSavedSecond = Math.floor(get().positionMs / 1_000);
         set({ error: null, isBuffering: true });
         adapter.play();
         startPlayStartTimeout(loadToken);
@@ -971,7 +1013,7 @@ export const usePlayerStore = create<PlayerState>()(
         }
         clearPlayStartTimeout();
         adapter?.pause();
-        set({ isPlaying: false, isBuffering: false });
+        set({ isPlaying: false, isBuffering: false, lastPositionMs: state.positionMs });
       },
 
       toggle() {
@@ -1026,7 +1068,6 @@ export const usePlayerStore = create<PlayerState>()(
         }
 
         lastPolledPosition = nextPosition;
-        lastSavedSecond = Math.floor(nextPosition / 1_000);
         set((prev) => ({
           positionMs: nextPosition,
           lastPositionMs: nextPosition,
@@ -1075,7 +1116,7 @@ export const usePlayerStore = create<PlayerState>()(
     }),
     {
       name: "290fm-player-v2",
-      storage: createJSONStorage(() => localStorage),
+      storage: checkpoints.storage,
       skipHydration: true,
       partialize: (state): PersistedPlayerState => ({
         tracks: state.tracks,

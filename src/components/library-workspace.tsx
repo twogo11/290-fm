@@ -142,6 +142,7 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const savedAlbumScrollRef = useRef(0);
+  const suspendedHash = useRef<string | null>(null);
   const restoreAlbumScrollRef = useRef(false);
   const tracks = useDisplayTracks();
 
@@ -202,6 +203,11 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
     // Defer a direct album link until after hydration so the first client
     // render matches the server markup, then give it a real library entry.
     const frame = window.requestAnimationFrame(() => {
+      if (suspendedHash.current !== null) {
+        if (suspendedHash.current !== location.hash) handlePopState();
+        return;
+      }
+      suspendedHash.current = location.hash;
       const initialAlbumId = readAlbumIdFromHash();
       if (!initialAlbumId) return;
       const baseUrl = window.location.pathname + window.location.search;
@@ -220,6 +226,7 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
     });
 
     return () => {
+      if (suspendedHash.current !== null) suspendedHash.current = location.hash;
       window.cancelAnimationFrame(frame);
       window.removeEventListener("popstate", handlePopState);
     };

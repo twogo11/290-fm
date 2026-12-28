@@ -286,7 +286,7 @@ test("store, current track, and album UI preserve album playback context", () =>
   assert.match(playerBar, /animatedSrc=\{track\.animatedArtworkUrl\}/);
   const appShell = readRepoFile("src/components/app-shell.tsx");
   assert.match(appShell, /const track = useCurrentTrackView\(\)/);
-  assert.match(appShell, /<ImmersiveView[\s\S]*?track=\{track\}/);
+  assert.match(appShell, /<ImmersiveView[\s\S]*?track=\{immersiveVisible \? track : null\}/);
   assert.match(appShell, /<QueuePanel[\s\S]*?open=\{queueOpen\}/);
   const queuePanel = readRepoFile("src/components/queue-panel.tsx");
   assert.match(queuePanel, /resolvePlaybackTrack\(track, playbackContext\)/);

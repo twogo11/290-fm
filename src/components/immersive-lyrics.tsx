@@ -51,23 +51,15 @@ function SyncedLyrics({
     const elements = lineElsRef.current;
     const clock = new LyricsClock();
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    let timer = 0;
     let frame = 0,
       index = -2,
       version = -1;
-    let centers: number[] = [];
     let following = true,
       snap = true;
     let spans: HTMLElement[] = [];
     let lastWord = -2;
     let animation: Animation | undefined;
-    const measure = () => {
-      const anchor = viewport.clientHeight * 0.47;
-      centers = elements.map((el) =>
-        el ? Math.max(0, el.offsetTop + el.offsetHeight / 2 - anchor) : 0,
-      );
-      snap = true;
-      schedule();
-    };
     // Keep the native scroll target and its inverse transform in the same coordinate space.
     function visualPosition() {
       const offset = animation
@@ -80,12 +72,15 @@ function SyncedLyrics({
       animation = undefined;
     }
     function center(instant: boolean) {
-      const from = visualPosition();
+      const line = elements[Math.max(0, index)];
+      const centerY = line ? line.offsetTop + line.offsetHeight / 2 - viewport!.clientHeight * 0.47 : 0;
+      const from = instant ? 0 : visualPosition();
       cancelAnimation();
-      viewport!.scrollTop = Math.round(centers[Math.max(0, index)] ?? 0);
+      viewport!.scrollTop = Math.round(Math.max(0, centerY));
+      if (instant) return;
       // The browser clamps the target near the end of the scroll range.
       const target = viewport!.scrollTop;
-      if (!instant && !reduced && !motion.matches && Math.abs(target - from) > 0.5) {
+      if (!reduced && !motion.matches && Math.abs(target - from) > 0.5) {
         animation = column.animate(
           [
             { transform: "translate3d(0," + (target - from) + "px,0)" },
@@ -111,6 +106,7 @@ function SyncedLyrics({
       },
     };
     function schedule() {
+      clearTimeout(timer);
       if (!frame && !window.document.hidden) frame = requestAnimationFrame(tick);
     }
     function tick(now: number) {
@@ -149,7 +145,15 @@ function SyncedLyrics({
             getWordProgress(line.words[word], time, line.endMs).toFixed(3),
           );
       }
-      if (clock.isPlaying()) schedule();
+      if (!clock.isPlaying() || window.document.hidden) return;
+      if (line?.words?.length) {
+        schedule();
+      } else {
+        const nextStart = lines[index + 1]?.startMs;
+        if (nextStart !== undefined) {
+          timer = window.setTimeout(schedule, Math.max(1, Math.ceil(nextStart - time) - 12));
+        }
+      }
     }
     const sync = () => {
       const s = usePlayerStore.getState();
@@ -181,16 +185,19 @@ function SyncedLyrics({
       )
         sync();
     });
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      snap = true;
+      schedule();
+    });
     observer.observe(viewport);
     observer.observe(column);
     window.document.addEventListener("visibilitychange", sync);
-    measure();
     sync();
     return () => {
       unsubscribe();
       observer.disconnect();
       window.document.removeEventListener("visibilitychange", sync);
+      clearTimeout(timer);
       cancelAnimationFrame(frame);
       animation?.cancel();
       elements[index]?.removeAttribute("data-active");

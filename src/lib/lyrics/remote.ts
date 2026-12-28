@@ -19,6 +19,14 @@ interface CachedLyricsEntry {
 
 const memoryCache = new Map<string, LyricsTextDocument>();
 
+function remember(url: string, document: LyricsTextDocument) {
+  memoryCache.set(url, document);
+  if (memoryCache.size > MAX_PERSISTED_ENTRIES) {
+    const oldest = memoryCache.keys().next();
+    if (!oldest.done) memoryCache.delete(oldest.value);
+  }
+}
+
 function readPersistentCache(): Record<string, CachedLyricsEntry> {
   if (typeof window === "undefined") return {};
   try {
@@ -66,7 +74,7 @@ export async function loadLyricsDocument(
   if (cachedText !== null) {
     const document = parseLyricsText(cachedText);
     if (document.kind !== "empty") {
-      memoryCache.set(url, document);
+      remember(url, document);
       return document;
     }
   }
@@ -81,7 +89,7 @@ export async function loadLyricsDocument(
   }
   const document = parseLyricsText(text);
   if (document.kind !== "empty") {
-    memoryCache.set(url, document);
+    remember(url, document);
     writeCachedText(url, text);
   }
   return document;

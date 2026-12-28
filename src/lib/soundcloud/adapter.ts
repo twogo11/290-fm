@@ -137,6 +137,21 @@ function loadWidgetApi(): Promise<void> {
   return scriptPromise;
 }
 
+function widgetRead<T>(request: (done: (value: T) => void) => void, timeout = 1500) {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("SoundCloud callback timed out")), timeout);
+    try {
+      request((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      });
+    } catch (error) {
+      clearTimeout(timer);
+      reject(error);
+    }
+  });
+}
+
 export class SoundCloudAdapter {
   private readonly widget: RawWidget;
   private readonly listeners = new Map<string, (payload?: unknown) => void>();
@@ -202,27 +217,21 @@ export class SoundCloudAdapter {
   }
 
   getDuration(): Promise<number> {
-    return new Promise((resolve) => {
-      this.widget.getDuration((duration) => resolve(Number(duration) || 0));
-    });
+    return widgetRead<number>((done) => this.widget.getDuration(done), 8000);
   }
 
   getPosition(): Promise<number> {
-    return new Promise((resolve) => {
-      this.widget.getPosition((position) => resolve(Number(position) || 0));
-    });
+    return widgetRead<number>((done) => this.widget.getPosition(done));
   }
 
   getCurrentSound(): Promise<SoundCloudSound | null> {
-    return new Promise((resolve) => {
-      this.widget.getCurrentSound((sound) => resolve(sound ?? null));
-    });
+    return widgetRead<SoundCloudSound | null>((done) => this.widget.getCurrentSound(done), 8000);
   }
 
-  isPaused(): Promise<boolean> {
-    return new Promise((resolve) => {
-      this.widget.isPaused((paused) => resolve(Boolean(paused)));
-    });
+  async isPaused(): Promise<boolean> {
+    const value = await widgetRead<boolean>((done) => this.widget.isPaused(done));
+    if (typeof value !== "boolean") throw new Error("Invalid SoundCloud pause state");
+    return value;
   }
 }
 

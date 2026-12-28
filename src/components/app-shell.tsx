@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Activity, useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { mute } from "./volume";
 import { PlaylistDialog } from "./playlists";
@@ -10,7 +10,7 @@ import { CATALOG, CATALOG_IDS } from "@/lib/catalog";
 import { hydrateMetadataStore, requestTrackMetadata } from "@/lib/metadata";
 import { hydratePaletteStore } from "@/lib/palette";
 import { useCurrentTrackView } from "@/lib/player/use-current-track";
-import { usePlayerStore } from "@/lib/player/store";
+import { flushPlayer, usePlayerStore } from "@/lib/player/store";
 import { ImmersiveView } from "@/components/immersive-view";
 import { LibraryWorkspace } from "@/components/library-workspace";
 import { PlayerBar } from "@/components/player-bar";
@@ -23,6 +23,23 @@ const WIDGET_SRC =
   "https://w.soundcloud.com/player/?url=" +
   encodeURIComponent(CATALOG[0]?.soundcloudUrl ?? "") +
   "&color=%23ff5500&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false&visual=false";
+
+// Keep the exiting surface painted through its CSS transition. Activity then
+// disconnects effects and subscriptions while retaining state and scroll nodes.
+function usePainted(visible: boolean) {
+  const [exiting, setExiting] = useState(false);
+  const [previous, setPrevious] = useState(visible);
+  if (previous !== visible) {
+    setPrevious(visible);
+    setExiting(!visible);
+  }
+  useEffect(() => {
+    if (!exiting) return;
+    const timer = setTimeout(() => setExiting(false), 380);
+    return () => clearTimeout(timer);
+  }, [exiting]);
+  return visible || exiting;
+}
 
 export function AppShell() {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -66,9 +83,11 @@ export function AppShell() {
     const visibility = () =>
       document.documentElement.toggleAttribute("data-hidden", document.hidden);
     document.addEventListener("fullscreenchange", change);
+    window.addEventListener("pagehide", flushPlayer);
     document.addEventListener("visibilitychange", visibility);
     return () => {
       document.removeEventListener("fullscreenchange", change);
+      window.removeEventListener("pagehide", flushPlayer);
       document.removeEventListener("visibilitychange", visibility);
     };
   }, []);
@@ -183,6 +202,9 @@ export function AppShell() {
   }, [toggleFullscreen]);
 
   const libraryReady = hasHydrated && isAttached;
+  const libraryVisible = usePainted(!immersiveOpen);
+  const immersiveVisible = usePainted(immersiveOpen);
+  const queueVisible = usePainted(queueOpen);
 
   return (
     <div className="relative flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-[#0c0c0f] text-white">
@@ -207,29 +229,33 @@ export function AppShell() {
         />
       </div>
 
-      <FluidBackground track={playing ? track : null} active={!immersiveOpen} home />
-      <div inert={immersiveOpen || queueOpen} className="relative z-10 min-h-0 flex-1">
-        <LibraryWorkspace libraryReady={libraryReady} />
-      </div>
+      <Activity mode={libraryVisible ? "visible" : "hidden"}>
+        <FluidBackground track={libraryVisible && playing ? track : null} active={!immersiveOpen} home />
+        <div inert={immersiveOpen || queueOpen} className="relative z-10 min-h-0 flex-1">
+          <LibraryWorkspace libraryReady={libraryReady} />
+        </div>
 
-      <PlayerBar
-        immersiveOpen={immersiveOpen}
-        queueOpen={queueOpen}
-        onOpenQueue={openQueue}
-        onOpenImmersive={openImmersive}
-      />
-
-      <ImmersiveView
-        open={immersiveOpen}
-        fullscreen={fullscreen}
-        onFullscreen={toggleFullscreen}
-        queueOpen={queueOpen}
-        track={track}
-        onClose={closeImmersive}
-        onOpenQueue={openQueue}
-      />
-
-      <QueuePanel open={queueOpen} onClose={closeQueue} onQueueEmptied={closeImmersive} />
+        <PlayerBar
+          immersiveOpen={immersiveOpen}
+          queueOpen={queueOpen}
+          onOpenQueue={openQueue}
+          onOpenImmersive={openImmersive}
+        />
+      </Activity>
+      <Activity mode={immersiveVisible ? "visible" : "hidden"}>
+        <ImmersiveView
+          open={immersiveOpen}
+          fullscreen={fullscreen}
+          onFullscreen={toggleFullscreen}
+          queueOpen={queueOpen}
+          track={immersiveVisible ? track : null}
+          onClose={closeImmersive}
+          onOpenQueue={openQueue}
+        />
+      </Activity>
+      <Activity mode={queueVisible ? "visible" : "hidden"}>
+        <QueuePanel open={queueOpen} onClose={closeQueue} onQueueEmptied={closeImmersive} />
+      </Activity>
 
       <PlaylistDialog />
       <InstagramBrowserModal />
@@ -246,7 +272,14 @@ export function AppShell() {
           role="alert"
           className="fixed left-1/2 top-5 z-[90] flex w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 items-start gap-3 rounded-[10px] border border-red-400/25 bg-[#2a1014]/95 px-4 py-3 text-[12.5px] leading-relaxed text-red-50 shadow-[0_18px_50px_rgba(0,0,0,0.55)] backdrop-blur-xl"
         >
-          <p className="min-w-0 flex-1">{error}</p>
+          <p className="min-w-0 flex-1">
+            {error}
+            {track?.id === "bad-b-feat-290" && (
+              <a className="block w-fit underline" href={track.soundcloudUrl} target="_blank" rel="noopener noreferrer">
+                Open {track.title} on SoundCloud
+              </a>
+            )}
+          </p>
           <button
             type="button"
             onClick={clearError}
