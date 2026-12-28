@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { ListMusic, X } from "lucide-react";
 import { formatDurationOrDash } from "@/lib/format";
 import { useDisplayTracks, type DisplayTrack } from "@/lib/metadata";
+import { resolvePlaybackTrack } from "@/lib/player/playback-context";
 import type { PlayerTrack } from "@/lib/player/store";
 import { usePlayerStore } from "@/lib/player/store";
 import { Equalizer } from "@/components/equalizer";
@@ -109,11 +110,18 @@ export function QueuePanel({
   const playTrackAt = usePlayerStore((state) => state.playTrackAt);
   const removeFromQueue = usePlayerStore((state) => state.removeFromQueue);
   const clearQueue = usePlayerStore((state) => state.clearQueue);
+  const playbackContext = usePlayerStore((state) => state.playbackContext);
 
   const displayTracks = useDisplayTracks();
   const displayById = useMemo(
-    () => new Map(displayTracks.map((track) => [track.id, track])),
-    [displayTracks],
+    () =>
+      new Map(
+        displayTracks.map((track) => [
+          track.id,
+          resolvePlaybackTrack(track, playbackContext),
+        ]),
+      ),
+    [displayTracks, playbackContext],
   );
 
   const closeButtonRef = useRef<HTMLButtonElement>(null);

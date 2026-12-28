@@ -6,6 +6,10 @@ import { mergeTrackMetadata } from "../src/lib/metadata-parse.ts";
 const ANIMATED_ARTWORK_URL =
   "https://res.cloudinary.com/do7jyitxi/video/upload/v1798415706/terbum_artwork_square_1_nt6wyc.mp4";
 const TERBUM_TRACK_IDS = ["shadow-feat-290", "get-now-feat-290"];
+const BAD_B_ANIMATED_ARTWORK_URL =
+  "https://res.cloudinary.com/do7jyitxi/video/upload/v1798418045/VID_20261228_083319_wmfmpv.mp4";
+const ALBUM_0_ANIMATED_ARTWORK_URL =
+  "https://res.cloudinary.com/do7jyitxi/video/upload/v1798421614/290-0-slow_s477j5.mp4";
 
 function readRepoFile(path) {
   return readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -13,19 +17,25 @@ function readRepoFile(path) {
 
 const tracks = JSON.parse(readRepoFile("data/tracks.json"));
 
-test("only the two matched TERBUM tracks configure animated artwork", () => {
-  assert.equal(tracks.length, 148);
+test("catalog animated artwork stays attached to its configured tracks", () => {
   const animated = tracks.filter((track) => track.animatedArtworkUrl);
   assert.deepEqual(
     animated.map((track) => track.id).sort(),
-    [...TERBUM_TRACK_IDS].sort(),
+    [...TERBUM_TRACK_IDS, "bad-b-feat-290", "hodolguur"].sort(),
   );
   for (const id of TERBUM_TRACK_IDS) {
     const track = tracks.find((entry) => entry.id === id);
     assert.ok(track, `missing track ${id}`);
     assert.equal(track.animatedArtworkUrl, ANIMATED_ARTWORK_URL);
   }
-  assert.ok(tracks.some((track) => track.id === "bad-b-feat-290"));
+  assert.equal(
+    tracks.find((entry) => entry.id === "bad-b-feat-290")?.animatedArtworkUrl,
+    BAD_B_ANIMATED_ARTWORK_URL,
+  );
+  assert.equal(
+    tracks.find((entry) => entry.id === "hodolguur")?.animatedArtworkUrl,
+    ALBUM_0_ANIMATED_ARTWORK_URL,
+  );
   assert.equal(new Set(tracks.map((track) => track.id)).size, tracks.length);
   assert.equal(
     new Set(tracks.map((track) => track.soundcloudUrl)).size,

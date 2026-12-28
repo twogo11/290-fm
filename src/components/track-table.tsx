@@ -7,6 +7,7 @@ import { Equalizer } from "@/components/equalizer";
 import { TrackArtwork } from "@/components/track-artwork";
 
 export function TrackTable({
+  album = false,
   tracks,
   currentTrackId,
   isPlaying,
@@ -16,6 +17,7 @@ export function TrackTable({
   onToggleFavorite,
   onOpenMenu,
 }: {
+  album?: boolean;
   tracks: DisplayTrack[];
   currentTrackId: string | null;
   isPlaying: boolean;
@@ -31,9 +33,11 @@ export function TrackTable({
         <tr className="border-b border-white/[0.07] text-[10.5px] font-semibold uppercase tracking-[0.14em] text-white/32">
           <th className="w-12 py-2.5 pl-3 text-center font-semibold">#</th>
           <th className="py-2.5 pl-2 pr-3 font-semibold">Title</th>
-          <th className="hidden w-[27%] py-2.5 pl-4 pr-3 font-semibold md:table-cell">
-            Artist
-          </th>
+          {!album && (
+            <th className="hidden w-[27%] py-2.5 pl-4 pr-3 font-semibold md:table-cell">
+              Artist
+            </th>
+          )}
           <th className="w-[72px] py-2.5 pr-2 text-right font-semibold">Time</th>
           <th className="w-10 py-2.5 text-center">
             <span className="sr-only">Favorite</span>
@@ -52,6 +56,7 @@ export function TrackTable({
           return (
             <tr
               key={track.id}
+              data-active={album && isCurrent ? "true" : undefined}
               onContextMenu={(event) => {
                 event.preventDefault();
                 onOpenMenu(track, new DOMRect(event.clientX, event.clientY, 0, 0));
@@ -90,16 +95,20 @@ export function TrackTable({
 
               <td className="min-w-0 py-1.5 pl-2 pr-3">
                 <div className="flex min-w-0 items-center gap-3">
-                  <TrackArtwork
-                    src={track.artworkUrl}
-                    alt={`${track.title} artwork`}
-                    className="h-10 w-10 shrink-0 rounded-[4px]"
-                    iconClassName="h-4 w-4"
-                  />
+                  {!album && (
+                    <TrackArtwork
+                      src={track.artworkUrl}
+                      alt={`${track.title} artwork`}
+                      className="h-10 w-10 shrink-0 rounded-[4px]"
+                      iconClassName="h-4 w-4"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => onPlay(track.id)}
                     disabled={!libraryReady}
+                    aria-current={album && isCurrent ? "true" : undefined}
+                    aria-label={album ? `${activePlaying ? "Pause" : "Play"} ${track.title}` : undefined}
                     className="min-w-0 flex-1 text-left outline-none disabled:cursor-wait"
                   >
                     <span
@@ -116,14 +125,16 @@ export function TrackTable({
                 </div>
               </td>
 
-              <td className="hidden py-1.5 pl-4 pr-3 align-middle md:table-cell">
-                <span
-                  className="block truncate text-[13px] text-white/48"
-                  title={track.artist}
-                >
-                  {track.artist}
-                </span>
-              </td>
+              {!album && (
+                <td className="hidden py-1.5 pl-4 pr-3 align-middle md:table-cell">
+                  <span
+                    className="block truncate text-[13px] text-white/48"
+                    title={track.artist}
+                  >
+                    {track.artist}
+                  </span>
+                </td>
+              )}
 
               <td className="py-1.5 pr-2 text-right align-middle font-mono text-[11.5px] tabular-nums text-white/40">
                 {formatDurationOrDash(track.durationMs)}

@@ -1,0 +1,86 @@
+[
+  {
+    "id": "290-album-0",
+    "title": "0",
+    "artist": "290",
+    "releaseDate": "2023-03-20",
+    "artworkUrl": "https://res.cloudinary.com/do7jyitxi/image/upload/v1798427072/artworks-WWfDTBInSvo8KEtz-xOuX1w-t500x500_anzgbl.jpg",
+    "animatedArtworkUrl": "https://res.cloudinary.com/do7jyitxi/video/upload/v1798421614/290-0-slow_s477j5.mp4",
+    "tracks": [
+      { "trackId": "hodolguur", "title": "Hodolguur" },
+      { "trackId": "290-hodoonii-tsetseg", "title": "Hodoonii Tsetseg" },
+      { "trackId": "back-in-the-business-ft-tuug18-1", "title": "Back in the Business" },
+      { "trackId": "random-bars", "title": "Random bars" },
+      { "trackId": "290-game-1", "title": "Game" },
+      { "trackId": "guilgee-amjilttai", "title": "Guilgee amjilttai" },
+      { "trackId": "290-shijgiin-batsaanuudiin-suld-duu-prod-by-mer-gen", "title": "Shijgiin batsaanuudiin suld duu" },
+      { "trackId": "teso-album-0-prod-by-kletngs", "title": "TESO" },
+      { "trackId": "bingo-ft-tuug18", "title": "Bingo" },
+      { "trackId": "290-tumaranuma-ft", "title": "Tumaranuma" },
+      { "trackId": "290-rats-in-the-bag-ft-113", "title": "Rats in the bag" },
+      { "trackId": "290-karate-ft-sash-panchi", "title": "Karate" },
+      { "trackId": "road-w-o-u-ft-tokyo", "title": "Road w/o u" },
+      { "trackId": "mahah-xot", "title": "Manan hot" },
+      { "trackId": "nohookspring", "title": "Nohookspring" },
+      { "trackId": "290-agsan-tavina", "title": "Agsam tavina" },
+      { "trackId": "290-be-my-summer-demo", "title": "be my summer" },
+      { "trackId": "290-gift", "title": "Gift" },
+      { "trackId": "chihriin-baglaa-live-demo", "title": "Chihriin baglaa" },
+      { "trackId": "290-valentine-ii-margaash", "title": "Valentine-ii margaash" },
+      { "trackId": "290-bi-bayn-bolood-prodby-dseadead", "title": "Bi bayn bolood" },
+      { "trackId": "huuheldein-kino", "title": "Huuheldein kino" },
+      { "trackId": "imagine-fruitybaachka", "title": "Imagine" },
+      { "trackId": "the-twoninety-ft-lulu-good-night-city-prodbodikhuu", "title": "Goodnight city" },
+      { "trackId": "mint-feat-290-zuud-official", "title": "Zuud" },
+      { "trackId": "hungun-168-290-baatarfly", "title": "Hungun" },
+      { "trackId": "290-why-u-lie", "title": "Y u lie?" },
+      { "trackId": "zambaraagui-teneg-zuil", "title": "Zambaraagui teneg zuil" },
+      { "trackId": "ballad", "title": "Ballad" }
+    ]
+  },
+  {
+    "id": "290-album-9",
+    "title": "9",
+    "artist": "290",
+    "artworkUrl": "https://res.cloudinary.com/do7jyitxi/image/upload/v1798427536/ab67616d0000b273eb58ab2359c3c87acba41c40_dhmfkm.jpg",
+    "animatedArtworkUrl": "https://res.cloudinary.com/do7jyitxi/video/upload/v1798428602/290-9-12s_bquabk.mp4",
+    "tracks": [
+      {
+        "trackId": "290-intro",
+        "title": "Intro"
+      },
+      {
+        "trackId": "290-gudamj-290-4",
+        "title": "Gudamj"
+      },
+      {
+        "trackId": "290-40k50k220k",
+        "title": "40K50K220K"
+      },
+      {
+        "trackId": "bemr-ft-dvrelz-prod-tuug18",
+        "title": "BEMR"
+      },
+      {
+        "trackId": "290-zunjintwerk",
+        "title": "ZUNJINTWERK"
+      },
+      {
+        "trackId": "290-bacht-onna-yacht-290-3",
+        "title": "BACHT ONNA YACHT"
+      },
+      {
+        "trackId": "290-hnditghv-mp3",
+        "title": "HNDITGHV"
+      },
+      {
+        "trackId": "290-ft-bpxc-thoughts",
+        "title": "THOUGHTS/TSETSEG"
+      },
+      {
+        "trackId": "290-hovorhon",
+        "title": "HOVORHON"
+      }
+    ]
+  }
+]

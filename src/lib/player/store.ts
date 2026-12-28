@@ -2,6 +2,12 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { CATALOG_BY_ID, CATALOG_IDS, isCatalogTrackId, type CatalogTrack } from "@/lib/catalog";
 import {
+  CATALOG_PLAYBACK_CONTEXT,
+  isSamePlaybackContext,
+  normalizePlaybackContext,
+  type PlaybackContext,
+} from "@/lib/albums";
+import {
   mergeTrackMetadata,
   normalizeArtworkUrl,
   recordWidgetMetadata,
@@ -34,6 +40,7 @@ interface PersistedPlayerState {
   repeat: RepeatMode;
   lastPositionMs: number;
   favorites: string[];
+  playbackContext: PlaybackContext;
 }
 
 export interface PlayerState extends PersistedPlayerState {
@@ -50,9 +57,13 @@ export interface PlayerState extends PersistedPlayerState {
   playSession: number;
   error: string | null;
   attach: (iframe: HTMLIFrameElement) => Promise<void>;
-  playAll: (trackIds?: readonly string[]) => void;
-  shuffleAll: (trackIds?: readonly string[]) => void;
-  playTrackId: (trackId: string, contextIds?: readonly string[]) => void;
+  playAll: (trackIds?: readonly string[], playbackContext?: PlaybackContext) => void;
+  shuffleAll: (trackIds?: readonly string[], playbackContext?: PlaybackContext) => void;
+  playTrackId: (
+    trackId: string,
+    contextIds?: readonly string[],
+    playbackContext?: PlaybackContext,
+  ) => void;
   playNext: (trackId: string) => void;
   addToQueue: (trackId: string) => void;
   removeFromQueue: (index: number) => void;
@@ -650,6 +661,7 @@ export const usePlayerStore = create<PlayerState>()(
       repeat: "off",
       lastPositionMs: 0,
       favorites: [],
+      playbackContext: { type: "catalog" },
 
       hasHydrated: false,
       isAttached: false,
@@ -719,26 +731,38 @@ export const usePlayerStore = create<PlayerState>()(
         await attachPromise;
       },
 
-      playAll(trackIds) {
+      playAll(trackIds, playbackContext) {
         const tracks = toPlayerTracks(trackIds && trackIds.length > 0 ? trackIds : CATALOG_IDS);
         if (tracks.length === 0) return;
         playHistory.length = 0;
         resetShuffleCycle(0);
-        set({ tracks, currentIndex: 0, shuffle: false, error: null });
+        set({
+          tracks,
+          currentIndex: 0,
+          shuffle: false,
+          playbackContext: normalizePlaybackContext(playbackContext),
+          error: null,
+        });
         loadTrack(0, true, 0);
       },
 
-      shuffleAll(trackIds) {
+      shuffleAll(trackIds, playbackContext) {
         const tracks = toPlayerTracks(trackIds && trackIds.length > 0 ? trackIds : CATALOG_IDS);
         if (tracks.length === 0) return;
         playHistory.length = 0;
         const startIndex = Math.floor(Math.random() * tracks.length);
         resetShuffleCycle(startIndex);
-        set({ tracks, currentIndex: startIndex, shuffle: true, error: null });
+        set({
+          tracks,
+          currentIndex: startIndex,
+          shuffle: true,
+          playbackContext: normalizePlaybackContext(playbackContext),
+          error: null,
+        });
         loadTrack(startIndex, true, 0);
       },
 
-      playTrackId(trackId, contextIds) {
+      playTrackId(trackId, contextIds, playbackContext) {
         if (!isCatalogTrackId(trackId)) return;
         const requested =
           contextIds && contextIds.length > 0 ? contextIds.filter(isCatalogTrackId) : [...CATALOG_IDS];
@@ -748,7 +772,9 @@ export const usePlayerStore = create<PlayerState>()(
         if (targetIndex === -1) return;
 
         const state = get();
+        const nextPlaybackContext = normalizePlaybackContext(playbackContext);
         const sameContext =
+          isSamePlaybackContext(state.playbackContext, nextPlaybackContext) &&
           state.tracks.length === tracks.length &&
           state.tracks.every((track, index) => track.id === tracks[index].id);
 
@@ -765,7 +791,12 @@ export const usePlayerStore = create<PlayerState>()(
 
         playHistory.length = 0;
         resetShuffleCycle(targetIndex);
-        set({ tracks, currentIndex: targetIndex, error: null });
+        set({
+          tracks,
+          currentIndex: targetIndex,
+          playbackContext: nextPlaybackContext,
+          error: null,
+        });
         loadTrack(targetIndex, true, 0);
       },
 
@@ -776,7 +807,12 @@ export const usePlayerStore = create<PlayerState>()(
         playHistory.length = 0;
         if (state.tracks.length === 0 || state.currentIndex < 0) {
           resetShuffleCycle(0);
-          set({ tracks: [track], currentIndex: 0, error: null });
+          set({
+            tracks: [track],
+            currentIndex: 0,
+            playbackContext: CATALOG_PLAYBACK_CONTEXT,
+            error: null,
+          });
           loadTrack(0, false, 0);
           return;
         }
@@ -793,7 +829,12 @@ export const usePlayerStore = create<PlayerState>()(
         playHistory.length = 0;
         if (state.tracks.length === 0 || state.currentIndex < 0) {
           resetShuffleCycle(0);
-          set({ tracks: [track], currentIndex: 0, error: null });
+          set({
+            tracks: [track],
+            currentIndex: 0,
+            playbackContext: CATALOG_PLAYBACK_CONTEXT,
+            error: null,
+          });
           loadTrack(0, false, 0);
           return;
         }
@@ -814,6 +855,7 @@ export const usePlayerStore = create<PlayerState>()(
           set((prev) => ({
             tracks: [],
             currentIndex: -1,
+            playbackContext: CATALOG_PLAYBACK_CONTEXT,
             isLoading: false,
             isBuffering: false,
             isPlaying: false,
@@ -856,6 +898,7 @@ export const usePlayerStore = create<PlayerState>()(
         set((prev) => ({
           tracks: [],
           currentIndex: -1,
+          playbackContext: CATALOG_PLAYBACK_CONTEXT,
           isLoading: false,
           isBuffering: false,
           isPlaying: false,
@@ -1043,6 +1086,7 @@ export const usePlayerStore = create<PlayerState>()(
         repeat: state.repeat,
         lastPositionMs: state.lastPositionMs,
         favorites: state.favorites,
+        playbackContext: state.playbackContext,
       }),
       merge: (persistedState, currentState) => {
         const raw = (persistedState ?? {}) as Partial<PersistedPlayerState>;
@@ -1093,6 +1137,7 @@ export const usePlayerStore = create<PlayerState>()(
           ...currentState,
           tracks,
           currentIndex,
+          playbackContext: normalizePlaybackContext(raw.playbackContext),
           volume,
           lastVolume: volume || (typeof raw.lastVolume === "number" && clampVolume(raw.lastVolume)) || 80,
           shuffle: Boolean(raw.shuffle),

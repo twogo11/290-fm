@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ChevronLeft,
   Disc3,
@@ -13,6 +21,12 @@ import {
 } from "lucide-react";
 import type { DisplayTrack } from "@/lib/metadata";
 import { useDisplayTracks } from "@/lib/metadata";
+import {
+  ALBUMS,
+  CATALOG_PLAYBACK_CONTEXT,
+  getAlbum,
+  type PlaybackContext,
+} from "@/lib/albums";
 import { useCurrentTrackId } from "@/lib/player/use-current-track";
 import { usePlayerStore } from "@/lib/player/store";
 import { Sidebar, type LibraryView } from "@/components/sidebar";
@@ -23,11 +37,14 @@ import { ListTools, SongRows } from "./playlists";
 import { usePersonal } from "@/lib/personal";
 import { TrackGrid } from "@/components/track-grid";
 import { TrackTable } from "@/components/track-table";
+import { AlbumLibrary } from "@/components/album-library";
+import { AlbumDetail } from "@/components/album-detail";
 
 interface MenuState {
   track: DisplayTrack;
   anchor: DOMRect;
   contextIds: string[];
+  playbackContext: PlaybackContext;
 }
 
 function EmptyState({
@@ -91,9 +108,30 @@ function LibraryHeader({
   );
 }
 
+function readAlbumIdFromHash(): string | null {
+  const match = window.location.hash.match(/^#album\/([^/]+)$/);
+  if (!match) return null;
+  try {
+    const albumId = decodeURIComponent(match[1]);
+    return getAlbum(albumId) ? albumId : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearAlbumHash(): void {
+  if (!window.location.hash.startsWith("#album/")) return;
+  window.history.replaceState(
+    { ...window.history.state, albumDetailId: null },
+    "",
+    window.location.pathname + window.location.search,
+  );
+}
+
 export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
   const [view, setView] = useState<LibraryView>("home");
   const [selected, setSelected] = useState("");
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const lists = usePersonal((s) => s.lists);
   const userList = lists.find((l) => l.id === selected);
   const collection = userList ?? mixes.find((l) => l.id === selected);
@@ -102,17 +140,22 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
   const [menu, setMenu] = useState<MenuState | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const savedAlbumScrollRef = useRef(0);
+  const restoreAlbumScrollRef = useRef(false);
   const tracks = useDisplayTracks();
 
   const favoriteIds = usePlayerStore((state) => state.favorites);
   const favorites = useMemo(() => new Set(favoriteIds), [favoriteIds]);
   const currentTrackId = useCurrentTrackId();
   const isPlaying = usePlayerStore((state) => state.isPlaying);
+  const activePlaybackContext = usePlayerStore((state) => state.playbackContext);
 
   const playAll = usePlayerStore((state) => state.playAll);
   const shuffleAll = usePlayerStore((state) => state.shuffleAll);
   const playTrackId = usePlayerStore((state) => state.playTrackId);
   const toggleFavorite = usePlayerStore((state) => state.toggleFavorite);
+  const toggle = usePlayerStore((state) => state.toggle);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -133,14 +176,112 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
   const normalizedQuery = query.trim().toLowerCase();
   const isSearching = normalizedQuery.length > 0;
 
+  // Album browsing uses history entries only for the library/detail pair so
+  // browser back and forward work without changing the playback architecture.
+  useEffect(() => {
+    const handlePopState = () => {
+      const albumId = readAlbumIdFromHash();
+      if (albumId) {
+        setView("albums");
+        setSelectedAlbumId(albumId);
+        setSelectedArtist(null);
+        setQuery("");
+        setMenu(null);
+        restoreAlbumScrollRef.current = false;
+        return;
+      }
+      setSelectedAlbumId((current) => {
+        if (!current) return current;
+        restoreAlbumScrollRef.current = true;
+        return null;
+      });
+    };
+
+    window.addEventListener("popstate", handlePopState);
+
+    // Defer a direct album link until after hydration so the first client
+    // render matches the server markup, then give it a real library entry.
+    const frame = window.requestAnimationFrame(() => {
+      const initialAlbumId = readAlbumIdFromHash();
+      if (!initialAlbumId) return;
+      const baseUrl = window.location.pathname + window.location.search;
+      window.history.replaceState(
+        { ...window.history.state, albumDetailId: null },
+        "",
+        baseUrl,
+      );
+      window.history.pushState(
+        { ...window.history.state, albumDetailId: initialAlbumId },
+        "",
+        `#album/${encodeURIComponent(initialAlbumId)}`,
+      );
+      setView("albums");
+      setSelectedAlbumId(initialAlbumId);
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (
+      view === "albums" &&
+      !selectedAlbumId &&
+      !isSearching &&
+      restoreAlbumScrollRef.current &&
+      scrollRef.current
+    ) {
+      restoreAlbumScrollRef.current = false;
+      scrollRef.current.scrollTop = savedAlbumScrollRef.current;
+    }
+  }, [view, selectedAlbumId, isSearching]);
+
+  const albumGroups = useMemo(() => {
+    const byId = new Map(tracks.map((track) => [track.id, track]));
+    return ALBUMS.map((album) => {
+      const albumTracks: DisplayTrack[] = [];
+      for (const reference of album.tracks) {
+        const track = byId.get(reference.trackId);
+        if (!track) continue;
+        albumTracks.push({
+          ...track,
+          title: reference.title?.trim() || track.title,
+          artist: album.artist,
+          album: album.title,
+        });
+      }
+      return { album, tracks: albumTracks };
+    }).filter((group) => group.tracks.length > 0);
+  }, [tracks]);
+
+  const selectedAlbumGroup = selectedAlbumId
+    ? albumGroups.find((group) => group.album.id === selectedAlbumId) ?? null
+    : null;
+
+  const albumSearchText = useMemo(() => {
+    const byTrackId = new Map<string, string>();
+    for (const { album, tracks: albumTracks } of albumGroups) {
+      for (const track of albumTracks) {
+        const previous = byTrackId.get(track.id) ?? "";
+        byTrackId.set(
+          track.id,
+          `${previous} ${album.title} ${album.artist} ${track.title}`.trim(),
+        );
+      }
+    }
+    return byTrackId;
+  }, [albumGroups]);
+
   const searchResults = useMemo(() => {
     if (!isSearching) return [];
     return tracks.filter((track) => {
       const haystack =
-        `${track.title} ${track.artist} ${track.album ?? ""} ${track.id}`.toLowerCase();
+        `${track.title} ${track.artist} ${track.album ?? ""} ${albumSearchText.get(track.id) ?? ""} ${track.id}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [tracks, normalizedQuery, isSearching]);
+  }, [tracks, albumSearchText, normalizedQuery, isSearching]);
 
   const artistGroups = useMemo(() => {
     const groups = new Map<string, DisplayTrack[]>();
@@ -152,20 +293,6 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
     return Array.from(groups.entries())
       .map(([artist, artistTracks]) => ({ artist, tracks: artistTracks }))
       .sort((a, b) => b.tracks.length - a.tracks.length || a.artist.localeCompare(b.artist));
-  }, [tracks]);
-
-  const albumGroups = useMemo(() => {
-    const groups = new Map<string, DisplayTrack[]>();
-    for (const track of tracks) {
-      if (!track.album) continue;
-      const list = groups.get(track.album);
-      if (list) list.push(track);
-      else groups.set(track.album, [track]);
-    }
-    return Array.from(groups.entries()).map(([album, albumTracks]) => ({
-      album,
-      tracks: albumTracks,
-    }));
   }, [tracks]);
 
   const favoriteTracks = useMemo(
@@ -199,14 +326,52 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
   const handleViewChange = useCallback((nextView: LibraryView) => {
     setView(nextView);
     setSelectedArtist(null);
+    setSelectedAlbumId(null);
     setQuery("");
     setMenu(null);
+    savedAlbumScrollRef.current = 0;
+    restoreAlbumScrollRef.current = false;
+    clearAlbumHash();
   }, []);
 
   function open(id: string) {
     setSelected(id);
     handleViewChange("list");
   }
+
+  const openAlbum = useCallback((albumId: string) => {
+    const album = getAlbum(albumId);
+    if (!album) return;
+    savedAlbumScrollRef.current = scrollRef.current?.scrollTop ?? 0;
+    restoreAlbumScrollRef.current = false;
+    setView("albums");
+    setSelectedAlbumId(album.id);
+    setQuery("");
+    setSelectedArtist(null);
+    setMenu(null);
+    const hash = `#album/${encodeURIComponent(album.id)}`;
+    if (
+      window.location.hash !== hash ||
+      window.history.state?.albumDetailId !== album.id
+    ) {
+      window.history.pushState(
+        { ...window.history.state, albumDetailId: album.id },
+        "",
+        hash,
+      );
+    }
+  }, []);
+
+  const closeAlbum = useCallback(() => {
+    if (!selectedAlbumId) return;
+    if (window.history.state?.albumDetailId === selectedAlbumId) {
+      window.history.back();
+      return;
+    }
+    restoreAlbumScrollRef.current = true;
+    clearAlbumHash();
+    setSelectedAlbumId(null);
+  }, [selectedAlbumId]);
 
   const handleQueryChange = useCallback((nextQuery: string) => {
     setQuery(nextQuery);
@@ -215,8 +380,13 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
   }, []);
 
   const openMenu = useCallback(
-    (track: DisplayTrack, anchor: DOMRect, contextIds: string[] = visibleIds) => {
-      setMenu({ track, anchor, contextIds });
+    (
+      track: DisplayTrack,
+      anchor: DOMRect,
+      contextIds: string[] = visibleIds,
+      playbackContext: PlaybackContext = CATALOG_PLAYBACK_CONTEXT,
+    ) => {
+      setMenu({ track, anchor, contextIds, playbackContext });
     },
     [visibleIds],
   );
@@ -250,16 +420,22 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
     );
   };
 
-  const grid = (tracksForGrid: DisplayTrack[], contextIds: string[] = visibleIds) => (
+  const grid = (
+    tracksForGrid: DisplayTrack[],
+    contextIds: string[] = visibleIds,
+    playbackContext: PlaybackContext = CATALOG_PLAYBACK_CONTEXT,
+  ) => (
     <TrackGrid
       tracks={tracksForGrid}
       currentTrackId={currentTrackId}
       isPlaying={isPlaying}
       favorites={favorites}
       libraryReady={libraryReady}
-      onPlay={(trackId) => playTrackId(trackId, contextIds)}
+      onPlay={(trackId) => playTrackId(trackId, contextIds, playbackContext)}
       onToggleFavorite={toggleFavorite}
-      onOpenMenu={(track, anchor) => openMenu(track, anchor, contextIds)}
+      onOpenMenu={(track, anchor) =>
+        openMenu(track, anchor, contextIds, playbackContext)
+      }
     />
   );
 
@@ -413,8 +589,41 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
           <EmptyState icon={Mic2} title="No artists yet" />
         );
     }
+  } else if (view === "albums" && selectedAlbumGroup) {
+    const { album, tracks: albumTracks } = selectedAlbumGroup;
+    const groupIds = albumTracks.map((track) => track.id);
+    const albumContext: PlaybackContext = {
+      type: "album",
+      albumId: album.id,
+    };
+    const isAlbumContext =
+      activePlaybackContext.type === "album" &&
+      activePlaybackContext.albumId === album.id;
+
+    header = null;
+    content = (
+      <AlbumDetail
+        album={album}
+        tracks={albumTracks}
+        currentTrackId={currentTrackId}
+        isPlaying={isPlaying}
+        isAlbumContext={isAlbumContext}
+        favorites={favorites}
+        libraryReady={libraryReady}
+        onBack={closeAlbum}
+        onPlayPause={() => {
+          if (isAlbumContext) toggle();
+          else playAll(groupIds, albumContext);
+        }}
+        onShuffle={() => shuffleAll(groupIds, albumContext)}
+        onPlayTrack={(trackId) => playTrackId(trackId, groupIds, albumContext)}
+        onToggleFavorite={toggleFavorite}
+        onOpenMenu={(track, anchor) =>
+          openMenu(track, anchor, groupIds, albumContext)
+        }
+      />
+    );
   } else {
-    // Albums are shown only when album metadata exists in the catalog.
     header = (
       <LibraryHeader
         title="Albums"
@@ -423,37 +632,7 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
     );
     content =
       albumGroups.length > 0 ? (
-        <div className="space-y-10">
-          {albumGroups.map((group) => {
-            const groupIds = group.tracks.map((track) => track.id);
-            const artists = Array.from(new Set(group.tracks.map((track) => track.artist)));
-            return (
-              <section key={group.album}>
-                <div className="mb-4 flex items-end justify-between gap-4 border-b border-white/[0.055] pb-3">
-                  <div className="min-w-0">
-                    <h2 className="truncate text-[16px] font-semibold tracking-[-0.015em] text-white">
-                      {group.album}
-                    </h2>
-                    <p className="mt-0.5 truncate text-[12px] text-white/42">
-                      {artists.join(", ")} · {group.tracks.length}{" "}
-                      {group.tracks.length === 1 ? "song" : "songs"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => playAll(groupIds)}
-                    disabled={!libraryReady}
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.09] bg-white/[0.05] px-3.5 text-[12px] font-semibold text-white/86 transition-colors hover:border-white/[0.16] hover:bg-white/[0.085] hover:text-white disabled:cursor-wait disabled:opacity-45"
-                  >
-                    <Play size={12} fill="currentColor" aria-hidden="true" />
-                    Play
-                  </button>
-                </div>
-                {grid(group.tracks, groupIds)}
-              </section>
-            );
-          })}
-        </div>
+        <AlbumLibrary albums={albumGroups} onOpenAlbum={openAlbum} />
       ) : (
         <EmptyState
           icon={Disc3}
@@ -496,7 +675,8 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
             </label>
             {header}
             <div
-              key={view + selected + isSearching + selectedArtist}
+              key={`${view}:${selected}:${selectedAlbumId ?? ""}:${isSearching ? "search" : "browse"}:${selectedArtist ?? ""}`}
+              ref={scrollRef}
               className="library-scroll min-h-0 flex-1 overflow-y-auto px-8 pb-12 pt-6"
             >
               {content}
@@ -510,7 +690,9 @@ export function LibraryWorkspace({ libraryReady }: { libraryReady: boolean }) {
           track={menu.track}
           anchor={menu.anchor}
           isFavorite={favorites.has(menu.track.id)}
-          onPlay={() => playTrackId(menu.track.id, menu.contextIds)}
+          onPlay={() =>
+            playTrackId(menu.track.id, menu.contextIds, menu.playbackContext)
+          }
           onClose={closeMenu}
         />
       ) : null}
